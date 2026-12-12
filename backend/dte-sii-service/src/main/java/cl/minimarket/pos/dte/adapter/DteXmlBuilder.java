@@ -25,6 +25,27 @@ public class DteXmlBuilder {
             String rutReceptor,
             String razonSocialReceptor
     ) {
+        ReferenceData ref = (request.refDteType() != null && request.refFolio() != null)
+                ? new ReferenceData(
+                        request.refDteType(),
+                        request.refFolio(),
+                        request.refDate() != null ? request.refDate() : LocalDate.now(),
+                        request.refCodRef() != null ? request.refCodRef() : 1,
+                        (request.refReason() != null && !request.refReason().isBlank())
+                                ? request.refReason().trim()
+                                : "Anulación de documento tributario")
+                : null;
+        return build(request, folio, emitter, rutReceptor, razonSocialReceptor, ref);
+    }
+
+    public BuiltDteXml build(
+            EmitDteRequest request,
+            long folio,
+            SiiProperties emitter,
+            String rutReceptor,
+            String razonSocialReceptor,
+            ReferenceData reference
+    ) {
         String docId = "T" + request.dteType() + "F" + folio;
         String today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
         String timestamp = OffsetDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
@@ -66,6 +87,20 @@ public class DteXmlBuilder {
                     .append("      </Detalle>\n");
         }
 
+        StringBuilder referenciaXml = new StringBuilder();
+        if (reference != null) {
+            String refDate = (reference.refDate() != null ? reference.refDate() : LocalDate.now())
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE);
+            referenciaXml.append("    <Referencia>\n")
+                    .append("      <NroLinRef>1</NroLinRef>\n")
+                    .append("      <TpoDocRef>").append(reference.refDteType()).append("</TpoDocRef>\n")
+                    .append("      <FolioRef>").append(reference.refFolio()).append("</FolioRef>\n")
+                    .append("      <FchRef>").append(refDate).append("</FchRef>\n")
+                    .append("      <CodRef>").append(reference.refCodRef()).append("</CodRef>\n")
+                    .append("      <RazonRef>").append(escapeXml(reference.refReason())).append("</RazonRef>\n")
+                    .append("    </Referencia>\n");
+        }
+
         StringBuilder xml = new StringBuilder();
         xml.append("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n")
                 .append("<DTE xmlns=\"http://www.sii.cl/SiiDte\" version=\"1.0\">\n")
@@ -105,6 +140,7 @@ public class DteXmlBuilder {
                 .append("      </Totales>\n")
                 .append("    </Encabezado>\n")
                 .append(detalles)
+                .append(referenciaXml)
                 .append("    ").append(tedXml).append("\n")
                 .append("    <TmstFirma>").append(timestamp).append("</TmstFirma>\n")
                 .append("  </Documento>\n")
@@ -133,5 +169,14 @@ public class DteXmlBuilder {
     }
 
     public record BuiltDteXml(String xmlContent, String tedXml) {
+    }
+
+    public record ReferenceData(
+            Integer refDteType,
+            Long refFolio,
+            LocalDate refDate,
+            Integer refCodRef,
+            String refReason
+    ) {
     }
 }

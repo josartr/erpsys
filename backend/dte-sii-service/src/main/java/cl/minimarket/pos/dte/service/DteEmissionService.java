@@ -18,7 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Slf4j
@@ -27,6 +29,8 @@ import java.util.Set;
 public class DteEmissionService {
 
     private static final Set<Integer> SUPPORTED_TYPES = Set.of(33, 39, 61);
+    private static final Set<Integer> REFERENCED_TYPES = Set.of(33, 39);
+    private static final Set<Integer> VALID_COD_REF = Set.of(1, 2, 3);
     private static final String DEFAULT_BOLETA_RUT = "66666666-6";
     private static final String DEFAULT_BOLETA_NAME = "CONSUMIDOR FINAL";
 
@@ -40,12 +44,40 @@ public class DteEmissionService {
     public DteDocumentResponse emit(EmitDteRequest request, String emittedBy) {
         validateRequest(request);
 
+        Optional<DteDocument> referencedOriginal = Optional.empty();
+        DteXmlBuilder.ReferenceData referenceData = null;
+
+        if (request.dteType() == 61) {
+            int codRef = request.refCodRef() != null ? request.refCodRef() : 1;
+            if (codRef == 1 && dteDocumentRepository.existsByDteTypeAndRefDteTypeAndRefFolioAndRefCodRef(
+                    61, request.refDteType(), request.refFolio(), 1)) {
+                throw new IllegalStateException(
+                        "Ya existe una Nota de Crédito (DTE 61) que anula el DTE tipo "
+                                + request.refDteType() + " folio " + request.refFolio());
+            }
+            referencedOriginal = dteDocumentRepository.findByDteTypeAndFolio(request.refDteType(), request.refFolio());
+            LocalDate refDate = request.refDate() != null
+                    ? request.refDate()
+                    : referencedOriginal.map(d -> d.getEmittedAt() != null ? d.getEmittedAt().toLocalDate() : LocalDate.now())
+                            .orElse(LocalDate.now());
+            String refReason = (request.refReason() != null && !request.refReason().isBlank())
+                    ? request.refReason().trim()
+                    : "Anulación de documento tributario";
+            referenceData = new DteXmlBuilder.ReferenceData(
+                    request.refDteType(),
+                    request.refFolio(),
+                    refDate,
+                    codRef,
+                    refReason
+            );
+        }
+
         String rutReceptor = (request.rutReceptor() != null && !request.rutReceptor().isBlank())
                 ? request.rutReceptor().trim().toUpperCase()
-                : DEFAULT_BOLETA_RUT;
+                : referencedOriginal.map(DteDocument::getRutReceptor).orElse(DEFAULT_BOLETA_RUT);
         String razonSocialReceptor = (request.razonSocialReceptor() != null && !request.razonSocialReceptor().isBlank())
                 ? request.razonSocialReceptor().trim()
-                : DEFAULT_BOLETA_NAME;
+                : referencedOriginal.map(DteDocument::getRazonSocialReceptor).orElse(DEFAULT_BOLETA_NAME);
 
         List<CafFolio> availableCafs = cafFolioRepository.findActiveForUpdate(request.dteType());
         if (availableCafs.isEmpty()) {
@@ -56,7 +88,7 @@ public class DteEmissionService {
         cafFolioRepository.save(caf);
 
         DteXmlBuilder.BuiltDteXml builtXml = xmlBuilder.build(
-                request, folio, siiProperties, rutReceptor, razonSocialReceptor
+                request, folio, siiProperties, rutReceptor, razonSocialReceptor, referenceData
         );
 
         DteDocument document = DteDocument.builder()
@@ -69,6 +101,11 @@ public class DteEmissionService {
                 .montoNeto(request.montoNeto())
                 .montoIva(request.montoIva())
                 .montoTotal(request.montoTotal())
+                .refDteType(referenceData != null ? referenceData.refDteType() : null)
+                .refFolio(referenceData != null ? referenceData.refFolio() : null)
+                .refDate(referenceData != null ? referenceData.refDate() : null)
+                .refCodRef(referenceData != null ? referenceData.refCodRef() : null)
+                .refReason(referenceData != null ? referenceData.refReason() : null)
                 .siiStatus(DteStatus.GENERATED)
                 .xmlContent(builtXml.xmlContent())
                 .tedXml(builtXml.tedXml())
@@ -81,8 +118,9 @@ public class DteEmissionService {
         document.setSiiGlosa(submission.glosa());
 
         DteDocument saved = dteDocumentRepository.save(document);
-        log.info("DTE emitido id={} tipo={} folio={} saleId={} status={} trackId={}",
-                saved.getId(), saved.getDteType(), saved.getFolio(), saved.getSaleId(), saved.getSiiStatus(), saved.getSiiTrackId());
+        log.info("DTE emitido id={} tipo={} folio={} saleId={} refType={} refFolio={} status={} trackId={}",
+                saved.getId(), saved.getDteType(), saved.getFolio(), saved.getSaleId(),
+                saved.getRefDteType(), saved.getRefFolio(), saved.getSiiStatus(), saved.getSiiTrackId());
         return toResponse(saved);
     }
 
@@ -102,9 +140,16 @@ public class DteEmissionService {
 
     @Transactional(readOnly = true)
     public DteDocumentResponse findBySaleId(Long saleId) {
-        DteDocument doc = dteDocumentRepository.findBySaleId(saleId)
+        DteDocument doc = dteDocumentRepository.findFirstBySaleIdOrderByEmittedAtAsc(saleId)
                 .orElseThrow(() -> new DteNotFoundException("No existe documento DTE asociado a la venta id: " + saleId));
         return toResponse(doc);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DteDocumentResponse> findAllBySaleId(Long saleId) {
+        return dteDocumentRepository.findAllBySaleIdOrderByEmittedAtAsc(saleId).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -176,6 +221,17 @@ public class DteEmissionService {
                 throw new IllegalArgumentException("Para emitir Factura Electrónica (DTE 33) la razón social del receptor es obligatoria");
             }
         }
+        if (request.dteType() == 61) {
+            if (request.refDteType() == null || !REFERENCED_TYPES.contains(request.refDteType())) {
+                throw new IllegalArgumentException("Para emitir Nota de Crédito (DTE 61) debe indicar el tipo de DTE referenciado (39=Boleta o 33=Factura)");
+            }
+            if (request.refFolio() == null || request.refFolio() <= 0) {
+                throw new IllegalArgumentException("Para emitir Nota de Crédito (DTE 61) el folio del documento referenciado es obligatorio");
+            }
+            if (request.refCodRef() != null && !VALID_COD_REF.contains(request.refCodRef())) {
+                throw new IllegalArgumentException("Código de referencia SII inválido (use 1=Anula, 2=Corrige texto, 3=Corrige montos)");
+            }
+        }
     }
 
     private String resolveDteName(Integer dteType) {
@@ -203,7 +259,12 @@ public class DteEmissionService {
                 doc.getSiiTrackId(),
                 doc.getSiiStatus(),
                 doc.getSiiGlosa(),
-                doc.getEmittedAt()
+                doc.getEmittedAt(),
+                doc.getRefDteType(),
+                doc.getRefFolio(),
+                doc.getRefDate(),
+                doc.getRefCodRef(),
+                doc.getRefReason()
         );
     }
 

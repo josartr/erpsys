@@ -23,6 +23,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             FROM Sale s
             WHERE s.cashShiftId = :shiftId
               AND s.paymentMethod = :method
+              AND s.status = cl.minimarket.pos.sales.model.SaleStatus.COMPLETED
             """)
     BigDecimal sumTotalByShiftAndPaymentMethod(
             @Param("shiftId") Long shiftId,

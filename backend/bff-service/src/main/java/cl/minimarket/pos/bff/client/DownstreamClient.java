@@ -106,6 +106,16 @@ public class DownstreamClient {
                 .block();
     }
 
+    public List<Map<String, Object>> getExpiringBatches(String token, int days) {
+        List<Map<String, Object>> result = inventoryWebClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/api/inventory/batches/expiring").queryParam("days", days).build())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+                .block();
+        return result != null ? result : List.of();
+    }
+
     private List<ProductDto> extractProductList(JsonNode root) {
         if (root == null || root.isNull()) {
             return List.of();

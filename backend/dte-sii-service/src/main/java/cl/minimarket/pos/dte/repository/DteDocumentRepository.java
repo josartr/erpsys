@@ -9,7 +9,15 @@ import java.util.Optional;
 
 public interface DteDocumentRepository extends JpaRepository<DteDocument, Long> {
 
-    Optional<DteDocument> findBySaleId(Long saleId);
+    Optional<DteDocument> findFirstBySaleIdOrderByEmittedAtAsc(Long saleId);
+
+    List<DteDocument> findAllBySaleIdOrderByEmittedAtAsc(Long saleId);
+
+    Optional<DteDocument> findByDteTypeAndFolio(Integer dteType, Long folio);
+
+    boolean existsByDteTypeAndRefDteTypeAndRefFolioAndRefCodRef(
+            Integer dteType, Integer refDteType, Long refFolio, Integer refCodRef
+    );
 
     List<DteDocument> findAllByOrderByEmittedAtDesc();
 

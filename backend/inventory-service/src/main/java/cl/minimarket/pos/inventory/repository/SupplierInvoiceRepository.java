@@ -10,4 +10,6 @@ public interface SupplierInvoiceRepository extends JpaRepository<SupplierInvoice
     boolean existsBySupplierRutAndDteTypeAndFolio(String supplierRut, Integer dteType, Long folio);
 
     List<SupplierInvoice> findAllByOrderByImportedAtDesc();
+
+    List<SupplierInvoice> findBySupplierRutIgnoreCaseOrderByImportedAtDesc(String supplierRut);
 }

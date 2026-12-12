@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 @Slf4j
@@ -44,8 +45,27 @@ public class DteSiiClient {
             BigDecimal montoNeto,
             BigDecimal montoIva,
             BigDecimal montoTotal,
-            List<Line> items
+            List<Line> items,
+            Integer refDteType,
+            Long refFolio,
+            LocalDate refDate,
+            Integer refCodRef,
+            String refReason
     ) {
+        public EmitPayload(
+                Long saleId,
+                Integer dteType,
+                String rutReceptor,
+                String razonSocialReceptor,
+                BigDecimal montoNeto,
+                BigDecimal montoIva,
+                BigDecimal montoTotal,
+                List<Line> items
+        ) {
+            this(saleId, dteType, rutReceptor, razonSocialReceptor, montoNeto, montoIva, montoTotal, items,
+                    null, null, null, null, null);
+        }
+
         public record Line(String name, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineTotal) {
         }
     }

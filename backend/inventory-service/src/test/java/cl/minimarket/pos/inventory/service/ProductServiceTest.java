@@ -3,11 +3,15 @@ package cl.minimarket.pos.inventory.service;
 import cl.minimarket.pos.inventory.dto.CreateBarcodeRequest;
 import cl.minimarket.pos.inventory.dto.CreateProductRequest;
 import cl.minimarket.pos.inventory.dto.PosProductResponse;
+import cl.minimarket.pos.inventory.dto.StockDeductRequest;
+import cl.minimarket.pos.inventory.dto.StockRestoreRequest;
 import cl.minimarket.pos.inventory.exception.DuplicateProductException;
 import cl.minimarket.pos.inventory.exception.ProductNotFoundException;
+import cl.minimarket.pos.inventory.model.InventoryBatch;
 import cl.minimarket.pos.inventory.model.Product;
 import cl.minimarket.pos.inventory.model.ProductBarcode;
 import cl.minimarket.pos.inventory.model.UnitType;
+import cl.minimarket.pos.inventory.repository.InventoryBatchRepository;
 import cl.minimarket.pos.inventory.repository.ProductBarcodeRepository;
 import cl.minimarket.pos.inventory.repository.ProductRepository;
 import org.junit.jupiter.api.Test;
@@ -17,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +39,9 @@ class ProductServiceTest {
 
     @Mock
     private ProductBarcodeRepository productBarcodeRepository;
+
+    @Mock
+    private InventoryBatchRepository inventoryBatchRepository;
 
     @InjectMocks
     private ProductService productService;
@@ -204,5 +212,89 @@ class ProductServiceTest {
         productService.deleteProduct(3L);
         assertThat(p.getIsActive()).isFalse();
         verify(productRepository, org.mockito.Mockito.times(2)).save(p);
+    }
+
+    @Test
+    void deductStock_deductsBatchesInFefoOrder() {
+        Product p = new Product();
+        p.setId(5L);
+        p.setSku("LAC-005");
+        p.setName("Leche 1L");
+        p.setUnitType(UnitType.UNIT);
+        p.setSalePrice(new BigDecimal("1100.00"));
+        p.setStockQuantity(new BigDecimal("15.000"));
+        p.setIsActive(Boolean.TRUE);
+
+        InventoryBatch soonest = InventoryBatch.builder()
+                .id(1L).productId(5L).batchNumber("L1")
+                .expirationDate(LocalDate.of(2026, 12, 20))
+                .initialQuantity(new BigDecimal("5.000"))
+                .currentQuantity(new BigDecimal("4.000"))
+                .build();
+        InventoryBatch later = InventoryBatch.builder()
+                .id(2L).productId(5L).batchNumber("L2")
+                .expirationDate(LocalDate.of(2027, 2, 1))
+                .initialQuantity(new BigDecimal("10.000"))
+                .currentQuantity(new BigDecimal("10.000"))
+                .build();
+
+        when(productRepository.findByIdAndIsActiveTrue(5L)).thenReturn(Optional.of(p));
+        when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(inventoryBatchRepository.findAvailableForFefo(5L)).thenReturn(List.of(soonest, later));
+
+        StockDeductRequest req = new StockDeductRequest(List.of(
+                new StockDeductRequest.Item(5L, new BigDecimal("1.000"), new BigDecimal("6.000"))
+        ));
+
+        List<PosProductResponse> res = productService.deductStock(req);
+
+        assertThat(res).hasSize(1);
+        assertThat(res.getFirst().stockQuantity()).isEqualByComparingTo("9.000");
+        // FEFO: 4 taken from soonest (depleted to 0), remaining 2 taken from later (10 -> 8)
+        assertThat(soonest.getCurrentQuantity()).isEqualByComparingTo("0.000");
+        assertThat(later.getCurrentQuantity()).isEqualByComparingTo("8.000");
+        verify(inventoryBatchRepository).save(soonest);
+        verify(inventoryBatchRepository).save(later);
+    }
+
+    @Test
+    void restoreStock_restoresProductAndDepletedBatches() {
+        Product p = new Product();
+        p.setId(5L);
+        p.setSku("LAC-005");
+        p.setName("Leche 1L");
+        p.setUnitType(UnitType.UNIT);
+        p.setSalePrice(new BigDecimal("1100.00"));
+        p.setStockQuantity(new BigDecimal("9.000"));
+        p.setIsActive(Boolean.TRUE);
+
+        InventoryBatch depletedLater = InventoryBatch.builder()
+                .id(2L).productId(5L).batchNumber("L2")
+                .expirationDate(LocalDate.of(2027, 2, 1))
+                .initialQuantity(new BigDecimal("10.000"))
+                .currentQuantity(new BigDecimal("8.000"))
+                .build();
+        InventoryBatch depletedSoonest = InventoryBatch.builder()
+                .id(1L).productId(5L).batchNumber("L1")
+                .expirationDate(LocalDate.of(2026, 12, 20))
+                .initialQuantity(new BigDecimal("5.000"))
+                .currentQuantity(new BigDecimal("0.000"))
+                .build();
+
+        when(productRepository.findById(5L)).thenReturn(Optional.of(p));
+        when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(inventoryBatchRepository.findDepletedForRestore(5L)).thenReturn(List.of(depletedLater, depletedSoonest));
+
+        StockRestoreRequest req = new StockRestoreRequest(List.of(
+                new StockRestoreRequest.Item(5L, new BigDecimal("1.000"), new BigDecimal("6.000"))
+        ));
+
+        List<PosProductResponse> res = productService.restoreStock(req);
+
+        assertThat(res.getFirst().stockQuantity()).isEqualByComparingTo("15.000");
+        assertThat(depletedLater.getCurrentQuantity()).isEqualByComparingTo("10.000");
+        assertThat(depletedSoonest.getCurrentQuantity()).isEqualByComparingTo("4.000");
+        verify(inventoryBatchRepository).save(depletedLater);
+        verify(inventoryBatchRepository).save(depletedSoonest);
     }
 }

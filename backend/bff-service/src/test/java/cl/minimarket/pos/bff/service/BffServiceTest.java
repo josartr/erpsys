@@ -91,4 +91,26 @@ class BffServiceTest {
         // 10 * 1000 + 5.5 * 2000 = 21000.00
         assertThat(summary.estimatedInventoryValue()).isEqualByComparingTo("21000.00");
     }
+
+    @Test
+    void getErpOverview_includesExpiringBatchesAndCafFolios() {
+        JwtUserPrincipal admin = new JwtUserPrincipal(1L, "admin@minimarket.cl", "ADMIN", "tok");
+        UserProfileDto profile = new UserProfileDto(1L, "admin@minimarket.cl", "admin", "Admin", "ADMIN", true);
+
+        when(downstreamClient.getUserProfile(1L, "tok")).thenReturn(profile);
+        when(downstreamClient.getAvailableProducts("tok")).thenReturn(List.of(sampleUnitProduct()));
+        when(downstreamClient.getLowStockProducts("tok")).thenReturn(List.of());
+        when(downstreamClient.getExpiringBatches("tok", 30))
+                .thenReturn(List.of(java.util.Map.of("batchNumber", "LOTE-A", "daysUntilExpiration", 5)));
+        when(downstreamClient.getDailySalesSummary("tok"))
+                .thenReturn(java.util.Map.of("salesCount", 3, "totalGross", 15000));
+        when(downstreamClient.getCafFolios("tok"))
+                .thenReturn(List.of(java.util.Map.of("dteType", 39, "remainingFolios", 4999)));
+
+        var overview = bffService.getErpOverview(admin);
+
+        assertThat(overview.expiringBatches()).hasSize(1);
+        assertThat(overview.cafFolios()).hasSize(1);
+        assertThat(overview.dailySalesSummary()).containsEntry("salesCount", 3);
+    }
 }

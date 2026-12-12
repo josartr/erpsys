@@ -33,6 +33,18 @@ public class InventoryClient {
         log.info("Stock descontado correctamente en inventory-service items={}", items.size());
     }
 
+    public void restoreStock(List<StockItem> items, String bearerToken) {
+        Map<String, Object> body = Map.of("items", items);
+        restClient.post()
+                .uri("/api/products/stock/restore")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .toBodilessEntity();
+        log.info("Stock repuesto correctamente en inventory-service items={}", items.size());
+    }
+
     public record StockItem(Long productId, BigDecimal quantity, BigDecimal conversionFactor) {
     }
 }

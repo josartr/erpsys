@@ -86,9 +86,22 @@ public class DteController {
 
     @GetMapping("/by-sale/{saleId}")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Buscar DTE por venta", description = "Devuelve la boleta o factura electrónica asociada a una venta POS.")
+    @Operation(summary = "Buscar DTE por venta", description = "Devuelve la boleta o factura electrónica original asociada a una venta POS.")
     public ResponseEntity<EntityModel<DteDocumentResponse>> findBySaleId(@PathVariable Long saleId) {
         return ResponseEntity.ok(toModel(dteEmissionService.findBySaleId(saleId)));
+    }
+
+    @GetMapping("/by-sale/{saleId}/all")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Listar todos los DTE de una venta", description = "Devuelve la boleta/factura original y eventuales Notas de Crédito (DTE 61) asociadas a una venta.")
+    public ResponseEntity<CollectionModel<EntityModel<DteDocumentResponse>>> findAllBySaleId(@PathVariable Long saleId) {
+        List<EntityModel<DteDocumentResponse>> items = dteEmissionService.findAllBySaleId(saleId).stream()
+                .map(this::toModel)
+                .toList();
+        return ResponseEntity.ok(CollectionModel.of(
+                items,
+                linkTo(methodOn(DteController.class).findAllBySaleId(saleId)).withSelfRel()
+        ));
     }
 
     @PostMapping("/{id}/check-status")

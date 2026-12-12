@@ -16,6 +16,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -57,6 +58,21 @@ public class DteDocument {
 
     @Column(name = "monto_total", precision = 14, scale = 2, nullable = false)
     private BigDecimal montoTotal;
+
+    @Column(name = "ref_dte_type")
+    private Integer refDteType;
+
+    @Column(name = "ref_folio")
+    private Long refFolio;
+
+    @Column(name = "ref_date")
+    private LocalDate refDate;
+
+    @Column(name = "ref_cod_ref")
+    private Integer refCodRef;
+
+    @Column(name = "ref_reason", length = 255)
+    private String refReason;
 
     @Column(name = "sii_track_id", length = 100)
     private String siiTrackId;

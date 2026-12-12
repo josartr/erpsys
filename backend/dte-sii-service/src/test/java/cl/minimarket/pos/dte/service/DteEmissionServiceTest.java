@@ -87,4 +87,71 @@ class DteEmissionServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("RUT del receptor");
     }
+
+    @Test
+    void emit_creditNote61_inheritsReceptorAndReferencesOriginalFolio() {
+        CafFolio caf61 = CafFolio.builder().id(3L).dteType(61).rangeStart(1L).rangeEnd(500L).currentFolio(0L).active(true).build();
+        DteDocument originalFactura = DteDocument.builder()
+                .id(12L).saleId(20L).dteType(33).folio(7L)
+                .rutReceptor("77888999-K").razonSocialReceptor("EMPRESA CLIENTE SPA")
+                .emittedAt(java.time.OffsetDateTime.now())
+                .build();
+
+        when(dteDocumentRepository.existsByDteTypeAndRefDteTypeAndRefFolioAndRefCodRef(61, 33, 7L, 1)).thenReturn(false);
+        when(dteDocumentRepository.findByDteTypeAndFolio(33, 7L)).thenReturn(java.util.Optional.of(originalFactura));
+        when(cafFolioRepository.findActiveForUpdate(61)).thenReturn(List.of(caf61));
+        when(siiGatewayAdapter.submitDte(any(), anyString()))
+                .thenReturn(new SiiGatewayAdapter.SiiSubmissionResult("TRACK-NC-1", DteStatus.ACCEPTED, "OK"));
+        when(dteDocumentRepository.save(any(DteDocument.class))).thenAnswer(inv -> {
+            DteDocument d = inv.getArgument(0);
+            d.setId(60L);
+            return d;
+        });
+
+        EmitDteRequest request = new EmitDteRequest(
+                20L, 61, null, null, null, null, null,
+                new BigDecimal("8400"), new BigDecimal("1596"), new BigDecimal("9996"),
+                List.of(new EmitDteRequest.Item("Caja Bebidas", BigDecimal.ONE, new BigDecimal("9996"), new BigDecimal("9996"))),
+                33, 7L, null, 1, "Anulación solicitada por cliente"
+        );
+
+        DteDocumentResponse response = service.emit(request, "admin@minimarket.cl");
+
+        assertThat(response.dteType()).isEqualTo(61);
+        assertThat(response.folio()).isEqualTo(1L);
+        assertThat(response.refDteType()).isEqualTo(33);
+        assertThat(response.refFolio()).isEqualTo(7L);
+        assertThat(response.refCodRef()).isEqualTo(1);
+        assertThat(response.rutReceptor()).isEqualTo("77888999-K");
+        assertThat(response.razonSocialReceptor()).isEqualTo("EMPRESA CLIENTE SPA");
+    }
+
+    @Test
+    void emit_creditNote61_requiresReferenceFolio() {
+        EmitDteRequest request = new EmitDteRequest(
+                20L, 61, null, null, null, null, null,
+                new BigDecimal("840"), new BigDecimal("160"), new BigDecimal("1000"),
+                List.of(new EmitDteRequest.Item("Pan", BigDecimal.ONE, new BigDecimal("1000"), new BigDecimal("1000")))
+        );
+
+        assertThatThrownBy(() -> service.emit(request, "admin@minimarket.cl"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("referenciado");
+    }
+
+    @Test
+    void emit_creditNote61_rejectsDuplicateFullCancellation() {
+        when(dteDocumentRepository.existsByDteTypeAndRefDteTypeAndRefFolioAndRefCodRef(61, 39, 10L, 1)).thenReturn(true);
+
+        EmitDteRequest request = new EmitDteRequest(
+                21L, 61, null, null, null, null, null,
+                new BigDecimal("840"), new BigDecimal("160"), new BigDecimal("1000"),
+                List.of(new EmitDteRequest.Item("Pan", BigDecimal.ONE, new BigDecimal("1000"), new BigDecimal("1000"))),
+                39, 10L, java.time.LocalDate.now(), 1, "Duplicada"
+        );
+
+        assertThatThrownBy(() -> service.emit(request, "admin@minimarket.cl"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Ya existe una Nota de Crédito");
+    }
 }

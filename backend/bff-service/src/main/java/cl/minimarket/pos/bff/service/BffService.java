@@ -41,13 +41,16 @@ public class BffService {
         UserProfileDto profile = downstreamClient.getUserProfile(principal.userId(), token);
         InventorySummaryResponse inventorySummary = getInventorySummary(principal);
         List<ProductDto> lowStock = downstreamClient.getLowStockProducts(token);
+        List<Map<String, Object>> expiringBatches = downstreamClient.getExpiringBatches(token, 30);
         Map<String, Object> dailySales = downstreamClient.getDailySalesSummary(token);
         List<Map<String, Object>> cafFolios = downstreamClient.getCafFolios(token);
 
-        log.info("ERP Overview BFF generado userId={} lowStock={} cafRanges={}",
-                principal.userId(), lowStock.size(), cafFolios != null ? cafFolios.size() : 0);
+        log.info("ERP Overview BFF generado userId={} lowStock={} expiringBatches={} cafRanges={}",
+                principal.userId(), lowStock.size(),
+                expiringBatches != null ? expiringBatches.size() : 0,
+                cafFolios != null ? cafFolios.size() : 0);
 
-        return new ErpOverviewResponse(profile, inventorySummary, lowStock, dailySales, cafFolios);
+        return new ErpOverviewResponse(profile, inventorySummary, lowStock, expiringBatches, dailySales, cafFolios);
     }
 
     public List<ProductDto> getAvailableProducts(JwtUserPrincipal principal) {

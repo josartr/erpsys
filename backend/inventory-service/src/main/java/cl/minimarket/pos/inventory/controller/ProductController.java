@@ -3,6 +3,7 @@ package cl.minimarket.pos.inventory.controller;
 import cl.minimarket.pos.inventory.dto.CreateProductRequest;
 import cl.minimarket.pos.inventory.dto.PosProductResponse;
 import cl.minimarket.pos.inventory.dto.StockDeductRequest;
+import cl.minimarket.pos.inventory.dto.StockRestoreRequest;
 import cl.minimarket.pos.inventory.dto.UpdateProductRequest;
 import cl.minimarket.pos.inventory.dto.UpdateStockRequest;
 import cl.minimarket.pos.inventory.service.ProductService;
@@ -143,9 +144,16 @@ public class ProductController {
 
     @PostMapping("/stock/deduct")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Descontar stock por venta", description = "Descuenta stock atómicamente para uno o más productos vendidos (usado por sales-service).")
+    @Operation(summary = "Descontar stock por venta", description = "Descuenta stock atómicamente (con criterio FEFO por lotes) para uno o más productos vendidos (usado por sales-service).")
     public ResponseEntity<List<PosProductResponse>> deductStock(@Valid @RequestBody StockDeductRequest request) {
         return ResponseEntity.ok(productService.deductStock(request));
+    }
+
+    @PostMapping("/stock/restore")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Reponer stock por anulación", description = "Repone stock atómicamente en productos y lotes al anular una venta con Nota de Crédito 61 (solo ADMIN).")
+    public ResponseEntity<List<PosProductResponse>> restoreStock(@Valid @RequestBody StockRestoreRequest request) {
+        return ResponseEntity.ok(productService.restoreStock(request));
     }
 
     @DeleteMapping("/{id}")

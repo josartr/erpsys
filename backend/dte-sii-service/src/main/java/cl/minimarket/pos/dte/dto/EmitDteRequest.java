@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public record EmitDteRequest(
@@ -35,8 +36,31 @@ public record EmitDteRequest(
 
         @NotEmpty(message = "El DTE debe contener al menos un ítem de detalle")
         @Valid
-        List<Item> items
+        List<Item> items,
+
+        Integer refDteType,
+        Long refFolio,
+        LocalDate refDate,
+        Integer refCodRef,
+        String refReason
 ) {
+    public EmitDteRequest(
+            Long saleId,
+            Integer dteType,
+            String rutReceptor,
+            String razonSocialReceptor,
+            String giroReceptor,
+            String dirReceptor,
+            String cmnaReceptor,
+            BigDecimal montoNeto,
+            BigDecimal montoIva,
+            BigDecimal montoTotal,
+            List<Item> items
+    ) {
+        this(saleId, dteType, rutReceptor, razonSocialReceptor, giroReceptor, dirReceptor, cmnaReceptor,
+                montoNeto, montoIva, montoTotal, items, null, null, null, null, null);
+    }
+
     public record Item(
             @NotBlank(message = "El nombre del ítem es obligatorio")
             String name,

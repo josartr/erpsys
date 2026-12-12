@@ -92,4 +92,81 @@ class SaleServiceTest {
         assertThatThrownBy(() -> saleService.createSale(request, principal))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void cancelSale_emitsCreditNote61AndRestoresStock() {
+        cl.minimarket.pos.sales.model.SaleItem item = cl.minimarket.pos.sales.model.SaleItem.builder()
+                .id(1L).productId(10L).productName("Bebida Cola Pack 6").unitType("UNIT")
+                .quantity(BigDecimal.ONE).conversionFactor(new BigDecimal("6.000"))
+                .unitPrice(new BigDecimal("5400.00")).lineTotal(new BigDecimal("5400.00"))
+                .build();
+        Sale sale = Sale.builder()
+                .id(100L).cashShiftId(1L).userId(2L).saleNumber("VTA-20261212-AAA111")
+                .subtotalNet(new BigDecimal("4537.82")).taxTotal(new BigDecimal("862.18"))
+                .totalAmount(new BigDecimal("5400.00")).paymentMethod(PaymentMethod.CASH)
+                .siiDteType(39).siiFolio(42L).siiTrackId("SII-MOCK-39-42").siiStatus("ACCEPTED")
+                .status(cl.minimarket.pos.sales.model.SaleStatus.COMPLETED)
+                .createdAt(java.time.OffsetDateTime.now())
+                .build();
+        sale.addItem(item);
+
+        JwtUserPrincipal admin = new JwtUserPrincipal(1L, "admin@minimarket.cl", "ADMIN", "admin-tok");
+        when(saleRepository.findById(100L)).thenReturn(Optional.of(sale));
+        when(dteSiiClient.emitDte(any(), eq("admin-tok")))
+                .thenReturn(new DteSiiClient.DteEmissionResult(99L, 61, 1L, "SII-MOCK-61-1", "ACCEPTED"));
+        when(saleRepository.save(any(Sale.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SaleResponse response = saleService.cancelSale(
+                100L, new cl.minimarket.pos.sales.dto.CancelSaleRequest("Error en caja"), admin
+        );
+
+        assertThat(response.status()).isEqualTo(cl.minimarket.pos.sales.model.SaleStatus.CANCELLED);
+        assertThat(response.creditNoteFolio()).isEqualTo(1L);
+        assertThat(response.creditNoteTrackId()).isEqualTo("SII-MOCK-61-1");
+        assertThat(response.cancellationReason()).isEqualTo("Error en caja");
+        assertThat(response.cancelledBy()).isEqualTo(1L);
+
+        org.mockito.ArgumentCaptor<DteSiiClient.EmitPayload> dteCaptor =
+                org.mockito.ArgumentCaptor.forClass(DteSiiClient.EmitPayload.class);
+        verify(dteSiiClient).emitDte(dteCaptor.capture(), eq("admin-tok"));
+        assertThat(dteCaptor.getValue().dteType()).isEqualTo(61);
+        assertThat(dteCaptor.getValue().refDteType()).isEqualTo(39);
+        assertThat(dteCaptor.getValue().refFolio()).isEqualTo(42L);
+        assertThat(dteCaptor.getValue().refCodRef()).isEqualTo(1);
+
+        verify(inventoryClient).restoreStock(any(), eq("admin-tok"));
+    }
+
+    @Test
+    void cancelSale_rejectsAlreadyCancelledSale() {
+        Sale cancelled = Sale.builder()
+                .id(101L).saleNumber("VTA-20261212-BBB222")
+                .status(cl.minimarket.pos.sales.model.SaleStatus.CANCELLED)
+                .build();
+        JwtUserPrincipal admin = new JwtUserPrincipal(1L, "admin@minimarket.cl", "ADMIN", "admin-tok");
+        when(saleRepository.findById(101L)).thenReturn(Optional.of(cancelled));
+
+        assertThatThrownBy(() -> saleService.cancelSale(101L, null, admin))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ya se encuentra anulada");
+    }
+
+    @Test
+    void getDailySummary_excludesCancelledSales() {
+        Sale completed = Sale.builder()
+                .id(1L).subtotalNet(new BigDecimal("840.34")).taxTotal(new BigDecimal("159.66"))
+                .totalAmount(new BigDecimal("1000.00")).paymentMethod(PaymentMethod.CASH)
+                .status(cl.minimarket.pos.sales.model.SaleStatus.COMPLETED).build();
+        Sale cancelled = Sale.builder()
+                .id(2L).subtotalNet(new BigDecimal("4201.68")).taxTotal(new BigDecimal("798.32"))
+                .totalAmount(new BigDecimal("5000.00")).paymentMethod(PaymentMethod.CASH)
+                .status(cl.minimarket.pos.sales.model.SaleStatus.CANCELLED).build();
+
+        when(saleRepository.findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any()))
+                .thenReturn(List.of(completed, cancelled));
+
+        var summary = saleService.getDailySummary();
+        assertThat(summary.totalSalesCount()).isEqualTo(1);
+        assertThat(summary.totalGrossAmount()).isEqualByComparingTo("1000.00");
+    }
 }

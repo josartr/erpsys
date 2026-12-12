@@ -107,4 +107,18 @@ class ProductControllerTest {
         mockMvc.perform(delete("/api/products/1"))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    void restoreStock_returns200() throws Exception {
+        when(productService.restoreStock(any())).thenReturn(List.of(sampleProduct()));
+
+        String body = """
+                {"items":[{"productId":1,"quantity":2,"conversionFactor":6}]}
+                """;
+        mockMvc.perform(post("/api/products/stock/restore")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].productId").value(1));
+    }
 }

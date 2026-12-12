@@ -73,6 +73,29 @@ public class Sale {
     @Column(name = "sii_status", length = 30, nullable = false)
     private String siiStatus = "PENDING";
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", length = 20, nullable = false)
+    private SaleStatus status = SaleStatus.COMPLETED;
+
+    @Column(name = "cancelled_at")
+    private OffsetDateTime cancelledAt;
+
+    @Column(name = "cancelled_by")
+    private Long cancelledBy;
+
+    @Column(name = "cancellation_reason", length = 255)
+    private String cancellationReason;
+
+    @Column(name = "credit_note_folio")
+    private Long creditNoteFolio;
+
+    @Column(name = "credit_note_track_id", length = 100)
+    private String creditNoteTrackId;
+
+    @Column(name = "credit_note_status", length = 30)
+    private String creditNoteStatus;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -83,6 +106,9 @@ public class Sale {
     @PrePersist
     void onCreate() {
         this.createdAt = OffsetDateTime.now();
+        if (this.status == null) {
+            this.status = SaleStatus.COMPLETED;
+        }
     }
 
     public void addItem(SaleItem item) {

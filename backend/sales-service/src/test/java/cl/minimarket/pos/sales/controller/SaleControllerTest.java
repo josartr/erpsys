@@ -87,4 +87,25 @@ class SaleControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
+
+    @Test
+    void cancelSale_returns200WithCreditNoteFolio() throws Exception {
+        SaleResponse cancelled = new SaleResponse(
+                10L, 1L, 2L, "VTA-20261212-ABC123",
+                new BigDecimal("4537.82"), new BigDecimal("862.18"), new BigDecimal("5400.00"),
+                PaymentMethod.CASH, 39, 1L, "SII-MOCK-39-1", "ACCEPTED",
+                cl.minimarket.pos.sales.model.SaleStatus.CANCELLED,
+                OffsetDateTime.now(), 1L, "Error de digitación",
+                5L, "SII-MOCK-61-5", "ACCEPTED",
+                OffsetDateTime.now(), List.of()
+        );
+        when(saleService.cancelSale(org.mockito.ArgumentMatchers.eq(10L), any(), any())).thenReturn(cancelled);
+
+        mockMvc.perform(post("/api/sales/10/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Error de digitación\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.creditNoteFolio").value(5));
+    }
 }

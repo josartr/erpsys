@@ -1,5 +1,6 @@
 package cl.minimarket.pos.sales.controller;
 
+import cl.minimarket.pos.sales.dto.CancelSaleRequest;
 import cl.minimarket.pos.sales.dto.CreateSaleRequest;
 import cl.minimarket.pos.sales.dto.DailySalesSummaryResponse;
 import cl.minimarket.pos.sales.dto.SaleResponse;
@@ -30,7 +31,7 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 @RestController
 @RequestMapping("/api/sales")
 @RequiredArgsConstructor
-@Tag(name = "Ventas POS", description = "Registro de ventas integradas con descuento de inventario y emisión de DTE SII")
+@Tag(name = "Ventas POS", description = "Registro de ventas integradas con descuento de inventario, emisión de DTE SII y anulaciones con Nota de Crédito 61")
 public class SaleController {
 
     private final SaleService saleService;
@@ -44,6 +45,18 @@ public class SaleController {
     ) {
         SaleResponse created = saleService.createSale(request, principal);
         return ResponseEntity.status(HttpStatus.CREATED).body(toModel(created));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Anular venta con Nota de Crédito (DTE 61)", description = "Emite Nota de Crédito electrónica (DTE 61) referenciando el folio original y repone el stock en inventory-service (solo ADMIN).")
+    public ResponseEntity<EntityModel<SaleResponse>> cancelSale(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) CancelSaleRequest request,
+            @AuthenticationPrincipal JwtUserPrincipal principal
+    ) {
+        SaleResponse cancelled = saleService.cancelSale(id, request, principal);
+        return ResponseEntity.ok(toModel(cancelled));
     }
 
     @GetMapping

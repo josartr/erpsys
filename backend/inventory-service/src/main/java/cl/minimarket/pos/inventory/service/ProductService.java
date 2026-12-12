@@ -4,12 +4,15 @@ import cl.minimarket.pos.inventory.dto.CreateBarcodeRequest;
 import cl.minimarket.pos.inventory.dto.CreateProductRequest;
 import cl.minimarket.pos.inventory.dto.PosProductResponse;
 import cl.minimarket.pos.inventory.dto.StockDeductRequest;
+import cl.minimarket.pos.inventory.dto.StockRestoreRequest;
 import cl.minimarket.pos.inventory.dto.UpdateProductRequest;
 import cl.minimarket.pos.inventory.exception.DuplicateProductException;
 import cl.minimarket.pos.inventory.exception.ProductNotFoundException;
+import cl.minimarket.pos.inventory.model.InventoryBatch;
 import cl.minimarket.pos.inventory.model.Product;
 import cl.minimarket.pos.inventory.model.ProductBarcode;
 import cl.minimarket.pos.inventory.model.UnitType;
+import cl.minimarket.pos.inventory.repository.InventoryBatchRepository;
 import cl.minimarket.pos.inventory.repository.ProductBarcodeRepository;
 import cl.minimarket.pos.inventory.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +33,7 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final ProductBarcodeRepository productBarcodeRepository;
+    private final InventoryBatchRepository inventoryBatchRepository;
 
     @Transactional(readOnly = true)
     public List<PosProductResponse> findAll() {
@@ -178,10 +182,73 @@ public class ProductService {
             }
             product.setStockQuantity(remaining);
             Product saved = productRepository.save(product);
-            log.info("Stock descontado por venta productId={} deducted={} remaining={}",
-                    saved.getId(), unitsToDeduct, saved.getStockQuantity());
+
+            BigDecimal deductedFromBatches = deductBatchesFefo(saved.getId(), unitsToDeduct);
+            log.info("Stock descontado por venta (FEFO) productId={} deducted={} deductedFromBatches={} remaining={}",
+                    saved.getId(), unitsToDeduct, deductedFromBatches, saved.getStockQuantity());
             return toDefaultProductResponse(saved);
         }).toList();
+    }
+
+    @Transactional
+    public List<PosProductResponse> restoreStock(StockRestoreRequest request) {
+        return request.items().stream().map(item -> {
+            Product product = productRepository.findById(item.productId())
+                    .orElseThrow(() -> new ProductNotFoundException("Producto no encontrado con id: " + item.productId()));
+            BigDecimal factor = item.conversionFactor() != null ? item.conversionFactor() : BigDecimal.ONE;
+            BigDecimal unitsToRestore = item.quantity().multiply(factor).setScale(3, RoundingMode.HALF_UP);
+            product.setStockQuantity(product.getStockQuantity().add(unitsToRestore).setScale(3, RoundingMode.HALF_UP));
+            Product saved = productRepository.save(product);
+
+            BigDecimal restoredToBatches = restoreBatches(saved.getId(), unitsToRestore);
+            log.info("Stock repuesto por anulación productId={} restored={} restoredToBatches={} currentStock={}",
+                    saved.getId(), unitsToRestore, restoredToBatches, saved.getStockQuantity());
+            return toDefaultProductResponse(saved);
+        }).toList();
+    }
+
+    private BigDecimal deductBatchesFefo(Long productId, BigDecimal unitsToDeduct) {
+        List<InventoryBatch> batches = inventoryBatchRepository.findAvailableForFefo(productId);
+        BigDecimal pending = unitsToDeduct;
+        BigDecimal totalDeducted = BigDecimal.ZERO;
+
+        for (InventoryBatch batch : batches) {
+            if (pending.compareTo(BigDecimal.ZERO) <= 0) {
+                break;
+            }
+            BigDecimal available = batch.getCurrentQuantity();
+            if (available == null || available.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            BigDecimal take = available.min(pending).setScale(3, RoundingMode.HALF_UP);
+            batch.setCurrentQuantity(available.subtract(take).setScale(3, RoundingMode.HALF_UP));
+            inventoryBatchRepository.save(batch);
+            pending = pending.subtract(take);
+            totalDeducted = totalDeducted.add(take);
+        }
+        return totalDeducted.setScale(3, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal restoreBatches(Long productId, BigDecimal unitsToRestore) {
+        List<InventoryBatch> depletedBatches = inventoryBatchRepository.findDepletedForRestore(productId);
+        BigDecimal pending = unitsToRestore;
+        BigDecimal totalRestored = BigDecimal.ZERO;
+
+        for (InventoryBatch batch : depletedBatches) {
+            if (pending.compareTo(BigDecimal.ZERO) <= 0) {
+                break;
+            }
+            BigDecimal room = batch.getInitialQuantity().subtract(batch.getCurrentQuantity());
+            if (room.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            BigDecimal putBack = room.min(pending).setScale(3, RoundingMode.HALF_UP);
+            batch.setCurrentQuantity(batch.getCurrentQuantity().add(putBack).setScale(3, RoundingMode.HALF_UP));
+            inventoryBatchRepository.save(batch);
+            pending = pending.subtract(putBack);
+            totalRestored = totalRestored.add(putBack);
+        }
+        return totalRestored.setScale(3, RoundingMode.HALF_UP);
     }
 
     @Transactional

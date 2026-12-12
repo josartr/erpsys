@@ -2,6 +2,7 @@ package cl.minimarket.pos.sales.service;
 
 import cl.minimarket.pos.sales.client.DteSiiClient;
 import cl.minimarket.pos.sales.client.InventoryClient;
+import cl.minimarket.pos.sales.dto.CancelSaleRequest;
 import cl.minimarket.pos.sales.dto.CreateSaleRequest;
 import cl.minimarket.pos.sales.dto.DailySalesSummaryResponse;
 import cl.minimarket.pos.sales.dto.SaleResponse;
@@ -9,6 +10,7 @@ import cl.minimarket.pos.sales.exception.ResourceNotFoundException;
 import cl.minimarket.pos.sales.model.CashShift;
 import cl.minimarket.pos.sales.model.Sale;
 import cl.minimarket.pos.sales.model.SaleItem;
+import cl.minimarket.pos.sales.model.SaleStatus;
 import cl.minimarket.pos.sales.model.ShiftStatus;
 import cl.minimarket.pos.sales.repository.CashShiftRepository;
 import cl.minimarket.pos.sales.repository.SaleRepository;
@@ -71,6 +73,7 @@ public class SaleService {
                 .paymentMethod(request.paymentMethod())
                 .siiDteType(request.dteType() != null ? request.dteType() : 39)
                 .siiStatus("PENDING")
+                .status(SaleStatus.COMPLETED)
                 .build();
 
         for (CreateSaleRequest.ItemRequest itemReq : request.items()) {
@@ -145,6 +148,76 @@ public class SaleService {
         return toResponse(saved);
     }
 
+    @Transactional
+    public SaleResponse cancelSale(Long saleId, CancelSaleRequest request, JwtUserPrincipal principal) {
+        Sale sale = saleRepository.findById(saleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Venta no encontrada con id: " + saleId));
+
+        if (sale.getStatus() == SaleStatus.CANCELLED) {
+            throw new IllegalStateException("La venta " + sale.getSaleNumber() + " ya se encuentra anulada");
+        }
+
+        String reason = (request != null && request.reason() != null && !request.reason().isBlank())
+                ? request.reason().trim()
+                : "Anulación de venta " + sale.getSaleNumber();
+
+        // 1. Emitir Nota de Crédito Electrónica (DTE 61) si la venta emitió DTE (Boleta 39 / Factura 33)
+        if (sale.getSiiDteType() != null && sale.getSiiDteType() > 0 && sale.getSiiFolio() != null) {
+            List<DteSiiClient.EmitPayload.Line> dteLines = sale.getItems().stream()
+                    .map(i -> new DteSiiClient.EmitPayload.Line(
+                            i.getProductName(), i.getQuantity(), i.getUnitPrice(), i.getLineTotal()))
+                    .toList();
+            LocalDate originalDate = sale.getCreatedAt() != null
+                    ? sale.getCreatedAt().toLocalDate()
+                    : LocalDate.now(ZoneId.of("America/Santiago"));
+
+            DteSiiClient.EmitPayload creditNotePayload = new DteSiiClient.EmitPayload(
+                    sale.getId(),
+                    61,
+                    null,
+                    null,
+                    sale.getSubtotalNet(),
+                    sale.getTaxTotal(),
+                    sale.getTotalAmount(),
+                    dteLines,
+                    sale.getSiiDteType(),
+                    sale.getSiiFolio(),
+                    originalDate,
+                    1,
+                    reason
+            );
+            DteSiiClient.DteEmissionResult creditNote = dteSiiClient.emitDte(creditNotePayload, principal.rawToken());
+            if (creditNote != null) {
+                sale.setCreditNoteFolio(creditNote.folio());
+                sale.setCreditNoteTrackId(creditNote.siiTrackId());
+                sale.setCreditNoteStatus(creditNote.siiStatus());
+            }
+        }
+
+        // 2. Reponer stock en inventory-service
+        if (!sale.getItems().isEmpty()) {
+            List<InventoryClient.StockItem> itemsToRestore = sale.getItems().stream()
+                    .map(i -> new InventoryClient.StockItem(
+                            i.getProductId(),
+                            i.getQuantity(),
+                            i.getConversionFactor() != null ? i.getConversionFactor() : BigDecimal.ONE
+                    ))
+                    .toList();
+            inventoryClient.restoreStock(itemsToRestore, principal.rawToken());
+        }
+
+        // 3. Registrar anulación en sales-service
+        sale.setStatus(SaleStatus.CANCELLED);
+        sale.setCancelledAt(OffsetDateTime.now());
+        sale.setCancelledBy(principal.userId());
+        sale.setCancellationReason(reason);
+
+        Sale saved = saleRepository.save(sale);
+        log.info("Venta anulada id={} saleNumber={} creditNoteFolio={} cancelledBy={}",
+                saved.getId(), saved.getSaleNumber(), saved.getCreditNoteFolio(), saved.getCancelledBy());
+        return toResponse(saved);
+    }
+
     @Transactional(readOnly = true)
     public List<SaleResponse> findAll() {
         return saleRepository.findAllByOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
@@ -167,7 +240,10 @@ public class SaleService {
         OffsetDateTime startOfDay = LocalDate.now(ZoneId.of("America/Santiago"))
                 .atStartOfDay(ZoneId.of("America/Santiago"))
                 .toOffsetDateTime();
-        List<Sale> todaySales = saleRepository.findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(startOfDay);
+        List<Sale> todaySales = saleRepository.findByCreatedAtGreaterThanEqualOrderByCreatedAtDesc(startOfDay)
+                .stream()
+                .filter(s -> s.getStatus() != SaleStatus.CANCELLED)
+                .toList();
 
         BigDecimal net = BigDecimal.ZERO;
         BigDecimal tax = BigDecimal.ZERO;
@@ -219,6 +295,13 @@ public class SaleService {
                 sale.getSiiFolio(),
                 sale.getSiiTrackId(),
                 sale.getSiiStatus(),
+                sale.getStatus() != null ? sale.getStatus() : SaleStatus.COMPLETED,
+                sale.getCancelledAt(),
+                sale.getCancelledBy(),
+                sale.getCancellationReason(),
+                sale.getCreditNoteFolio(),
+                sale.getCreditNoteTrackId(),
+                sale.getCreditNoteStatus(),
                 sale.getCreatedAt(),
                 items
         );
