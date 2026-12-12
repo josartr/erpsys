@@ -1,12 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { EmittedDocument } from '../types/erp';
+import { dteTypeLabel, formatClp, formatDate, paymentMethodLabel } from '../utils/format';
 
 interface Props {
   document: EmittedDocument;
 }
-
-const formatClp = (amount: number) =>
-  new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Math.round(amount));
 
 /**
  * Genera una matriz determinística visual estilo PDF417 representando el Timbre Electrónico SII (TED).
@@ -22,14 +20,13 @@ function TedBarcodeSvg({ seed }: { seed: string }) {
     const cols = 42;
     const cells: Array<{ x: number; y: number; w: number }> = [];
     for (let r = 0; r < rows; r++) {
-      // Patrón de inicio/fin estilo PDF417
       cells.push({ x: 0, y: r * 6, w: 6 });
       cells.push({ x: 9, y: r * 6, w: 2 });
       cells.push({ x: (cols + 4) * 4, y: r * 6, w: 6 });
       for (let c = 0; c < cols; c++) {
-        hash ^= (hash << 13);
-        hash ^= (hash >>> 17);
-        hash ^= (hash << 5);
+        hash ^= hash << 13;
+        hash ^= hash >>> 17;
+        hash ^= hash << 5;
         if ((hash & 3) !== 0) {
           cells.push({ x: 14 + c * 4, y: r * 6, w: (hash & 1) === 0 ? 2.8 : 1.7 });
         }
@@ -51,18 +48,28 @@ function TedBarcodeSvg({ seed }: { seed: string }) {
 export function SiiDocumentPreview({ document }: Props) {
   const [showXml, setShowXml] = useState(false);
   const isBoleta = document.dteType === 39;
+  const isCreditNote = document.dteType === 61;
   const formattedFolio = String(document.folio).padStart(6, '0');
   const formattedDate = new Date(document.emittedAt).toLocaleString('es-CL', {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
 
+  const docTitle = isBoleta
+    ? 'BOLETA ELECTRÓNICA'
+    : isCreditNote
+      ? 'NOTA DE CRÉDITO ELECTRÓNICA'
+      : 'FACTURA ELECTRÓNICA';
+
   return (
     <div>
       <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="badge badge-green">SII: {document.siiStatus}</span>
-          <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>Track ID: {document.siiTrackId}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className={`badge ${isCreditNote ? 'badge-red' : 'badge-green'}`}>
+            SII: {document.siiStatus}
+          </span>
+          <span className="badge badge-hero">{dteTypeLabel(document.dteType)}</span>
+          <span className="mono" style={{ fontSize: 12, color: 'var(--ink-500)' }}>Track ID: {document.siiTrackId}</span>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="btn btn-secondary" onClick={() => setShowXml((v) => !v)}>
@@ -89,9 +96,7 @@ export function SiiDocumentPreview({ document }: Props) {
             <div>
               <div className="sii-red-box">
                 <div className="rut">R.U.T.: {document.rutEmisor}</div>
-                <div className="doc-type">
-                  {isBoleta ? 'BOLETA ELECTRÓNICA' : 'FACTURA ELECTRÓNICA'}
-                </div>
+                <div className="doc-type">{docTitle}</div>
                 <div className="folio mono">N° {formattedFolio}</div>
               </div>
               <div className="sii-office">S.I.I. - {document.cmnaEmisor}</div>
@@ -102,8 +107,18 @@ export function SiiDocumentPreview({ document }: Props) {
             <div><strong>Señor(es):</strong> {document.razonSocialReceptor}</div>
             <div><strong>R.U.T.:</strong> <span className="mono">{document.rutReceptor}</span></div>
             {!isBoleta && document.giroReceptor && <div><strong>Giro:</strong> {document.giroReceptor}</div>}
-            <div><strong>Forma de Pago:</strong> {document.paymentMethod}</div>
+            <div><strong>Forma de Pago:</strong> {paymentMethodLabel(document.paymentMethod)}</div>
           </div>
+
+          {isCreditNote && document.refDteType && document.refFolio && (
+            <div className="sii-reference-box">
+              <strong>DOCUMENTO DE REFERENCIA (SII):</strong>{' '}
+              Anula {dteTypeLabel(document.refDteType)} <strong>Folio N° {document.refFolio}</strong>
+              {document.refDate ? ` del ${formatDate(document.refDate)}` : ''}
+              {' · '}Cód. Ref: <span className="mono">{document.refCodRef ?? 1}</span>
+              {document.refReason ? ` — Motivo: ${document.refReason}` : ''}
+            </div>
+          )}
 
           <table className="sii-items">
             <thead>

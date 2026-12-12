@@ -1,4 +1,22 @@
-import type { AuthSession, CafRange, DteType, PaymentMethod, Product, XmlImportSummary } from '../types/erp';
+import type {
+  AuthSession,
+  CafRange,
+  CashRegister,
+  CashShift,
+  CreateBatchPayload,
+  CreateProductPayload,
+  DteDocumentRecord,
+  DteType,
+  ErpOverview,
+  ExpiringBatch,
+  MarginReport,
+  PaymentMethod,
+  Product,
+  SaleRecord,
+  SupplierSummary,
+  UpdateProductPayload,
+  XmlImportSummary,
+} from '../types/erp';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -19,6 +37,9 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
       // ignore parse errors
     }
     throw new Error(message);
+  }
+  if (res.status === 204) {
+    return undefined as T;
   }
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('xml') || contentType.includes('text/plain')) {
@@ -41,6 +62,7 @@ function extractHalList<T>(data: unknown): T[] {
 }
 
 export const erpApi = {
+  // Auth
   login: (email: string, password: string) =>
     request<AuthSession>('/api/auth/login', {
       method: 'POST',
@@ -48,30 +70,133 @@ export const erpApi = {
       body: JSON.stringify({ email, password }),
     }),
 
+  // BFF Dashboard
+  getErpOverview: (token: string) => request<ErpOverview>('/api/bff/erp-overview', {}, token),
+
+  // Products & Stock
   getAvailableProducts: async (token: string): Promise<Product[]> => {
     const data = await request<unknown>('/api/products/available', {}, token);
+    return extractHalList<Product>(data);
+  },
+
+  getAllProducts: async (token: string): Promise<Product[]> => {
+    const data = await request<unknown>('/api/products', {}, token);
     return extractHalList<Product>(data);
   },
 
   scanProduct: (code: string, token: string) =>
     request<Product>(`/api/products/scan/${encodeURIComponent(code)}`, {}, token),
 
-  openOrGetShift: async (token: string): Promise<number> => {
-    try {
-      const current = await request<{ id: number }>('/api/shifts/current', {}, token);
-      return current.id;
-    } catch {
-      const opened = await request<{ id: number }>(
-        '/api/shifts/open',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cashRegisterId: 1, openingAmount: 50000 }),
-        },
-        token
-      );
-      return opened.id;
-    }
+  createProduct: (payload: CreateProductPayload, token: string) =>
+    request<Product>(
+      '/api/products',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
+
+  updateProduct: (id: number, payload: UpdateProductPayload, token: string) =>
+    request<Product>(
+      `/api/products/${id}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
+
+  updateStock: (id: number, stockQuantity: number, token: string) =>
+    request<Product>(
+      `/api/products/${id}/stock`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stockQuantity }),
+      },
+      token
+    ),
+
+  deleteProduct: (id: number, token: string) =>
+    request<void>(`/api/products/${id}`, { method: 'DELETE' }, token),
+
+  // FEFO Batches
+  getExpiringBatches: (days: number, token: string) =>
+    request<ExpiringBatch[]>(`/api/inventory/batches/expiring?days=${days}`, {}, token),
+
+  getProductBatches: (productId: number, token: string) =>
+    request<ExpiringBatch[]>(`/api/inventory/batches/product/${productId}`, {}, token),
+
+  createBatch: (payload: CreateBatchPayload, token: string) =>
+    request<ExpiringBatch>(
+      '/api/inventory/batches',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
+
+  // Suppliers & Margins
+  importSupplierXml: (xmlContent: string, token: string) =>
+    request<XmlImportSummary>(
+      '/api/inventory/xml-import/raw',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xmlContent,
+      },
+      token
+    ),
+
+  getSuppliersSummary: (token: string) =>
+    request<SupplierSummary[]>('/api/inventory/suppliers/summary', {}, token),
+
+  getMarginReport: (token: string) =>
+    request<MarginReport>('/api/inventory/reports/margins', {}, token),
+
+  // Cash Registers & Shifts
+  getCashRegisters: (token: string) =>
+    request<CashRegister[]>('/api/cash-registers', {}, token),
+
+  getCurrentShift: (token: string) =>
+    request<CashShift>('/api/shifts/current', {}, token),
+
+  openShift: (cashRegisterId: number, openingAmount: number, token: string) =>
+    request<CashShift>(
+      '/api/shifts/open',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cashRegisterId, openingAmount }),
+      },
+      token
+    ),
+
+  closeShift: (shiftId: number, closingAmount: number, token: string) =>
+    request<CashShift>(
+      `/api/shifts/${shiftId}/close`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ closingAmount }),
+      },
+      token
+    ),
+
+  // Sales & Cancellation (NC 61)
+  getAllSales: async (token: string): Promise<SaleRecord[]> => {
+    const data = await request<unknown>('/api/sales', {}, token);
+    return extractHalList<SaleRecord>(data);
+  },
+
+  getMySales: async (token: string): Promise<SaleRecord[]> => {
+    const data = await request<unknown>('/api/sales/my', {}, token);
+    return extractHalList<SaleRecord>(data);
   },
 
   createSale: (
@@ -94,18 +219,7 @@ export const erpApi = {
     },
     token: string
   ) =>
-    request<{
-      id: number;
-      saleNumber: string;
-      subtotalNet: number;
-      taxTotal: number;
-      totalAmount: number;
-      siiDteType: DteType;
-      siiFolio: number;
-      siiTrackId: string;
-      siiStatus: string;
-      createdAt: string;
-    }>(
+    request<SaleRecord>(
       '/api/sales',
       {
         method: 'POST',
@@ -115,6 +229,26 @@ export const erpApi = {
       token
     ),
 
+  cancelSale: (saleId: number, reason: string, token: string) =>
+    request<SaleRecord>(
+      `/api/sales/${saleId}/cancel`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      },
+      token
+    ),
+
+  // DTE SII & CAF
+  getDtesBySale: async (saleId: number, token: string): Promise<DteDocumentRecord[]> => {
+    const data = await request<unknown>(`/api/dte/by-sale/${saleId}/all`, {}, token);
+    return extractHalList<DteDocumentRecord>(data);
+  },
+
+  getDteXmlById: (dteId: number, token: string) =>
+    request<string>(`/api/dte/${dteId}/xml`, {}, token),
+
   getDteXmlBySale: async (saleId: number, token: string): Promise<string> => {
     const dte = await request<{ id: number }>(`/api/dte/by-sale/${saleId}`, {}, token);
     return request<string>(`/api/dte/${dte.id}/xml`, {}, token);
@@ -122,13 +256,16 @@ export const erpApi = {
 
   getCafFolios: (token: string) => request<CafRange[]>('/api/dte/caf', {}, token),
 
-  importSupplierXml: (xmlContent: string, token: string) =>
-    request<XmlImportSummary>(
-      '/api/inventory/xml-import/raw',
+  loadCafRange: (
+    payload: { dteType: number; rangeStart: number; rangeEnd: number; environment: string },
+    token: string
+  ) =>
+    request<CafRange>(
+      '/api/dte/caf',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/xml' },
-        body: xmlContent,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       },
       token
     ),

@@ -80,7 +80,7 @@ export function XmlImportPanel({ session, onImported }: Props) {
         <span>Importación de Facturas XML de Proveedores (DTE 33 SII)</span>
         <span className="badge badge-green">Protegido contra XXE</span>
       </div>
-      <p style={{ marginTop: 0, color: 'var(--text-muted)', fontSize: 13 }}>
+      <p style={{ marginTop: 0, color: 'var(--ink-500)', fontSize: 13 }}>
         Carga un archivo XML recibido de tu proveedor para incrementar stock automáticamente, actualizar costos y registrar lotes en <code>inventory-service</code>.
       </p>
 
