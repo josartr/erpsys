@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { erpApi } from './api/erpApi';
+import { CafSiiPanel } from './components/CafSiiPanel';
 import { ErpDashboard } from './components/ErpDashboard';
 import { ProductsCrudPanel } from './components/ProductsCrudPanel';
 import { SalesHistoryPanel } from './components/SalesHistoryPanel';
@@ -65,13 +66,6 @@ export default function App() {
   const [processing, setProcessing] = useState(false);
   const [demoFolioCounter, setDemoFolioCounter] = useState({ 39: 3, 33: 2 });
   const [lastDocument, setLastDocument] = useState<EmittedDocument | null>(null);
-
-  // New CAF form state (ADMIN)
-  const [newCafType, setNewCafType] = useState<number>(39);
-  const [newCafStart, setNewCafStart] = useState('5001');
-  const [newCafEnd, setNewCafEnd] = useState('10000');
-  const [newCafEnv, setNewCafEnv] = useState('CERTIFICACION');
-  const [cafFeedback, setCafFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Computed live overview when running in Demo Mode
   const demoOverview: ErpOverview | null = useMemo(() => {
@@ -423,45 +417,6 @@ export default function App() {
       setFeedback(err instanceof Error ? err.message : 'Error al emitir venta/DTE');
     } finally {
       setProcessing(false);
-    }
-  };
-
-  const handleLoadCafRange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!session) return;
-    setCafFeedback(null);
-    try {
-      const start = Number(newCafStart);
-      const end = Number(newCafEnd);
-      if (session.demoMode) {
-        const names: Record<number, string> = {
-          39: 'Boleta Electrónica',
-          33: 'Factura Electrónica',
-          61: 'Nota de Crédito Electrónica',
-        };
-        const added: CafRange = {
-          id: Date.now(),
-          dteType: newCafType,
-          dteTypeName: names[newCafType] || `DTE ${newCafType}`,
-          rangeStart: start,
-          rangeEnd: end,
-          currentFolio: start - 1,
-          remainingFolios: end - start + 1,
-          environment: newCafEnv,
-          active: true,
-        };
-        setCafRanges((prev) => [...prev, added]);
-      } else {
-        await erpApi.loadCafRange(
-          { dteType: newCafType, rangeStart: start, rangeEnd: end, environment: newCafEnv },
-          session.token
-        );
-        const updatedCaf = await erpApi.getCafFolios(session.token);
-        setCafRanges(updatedCaf);
-      }
-      setCafFeedback({ type: 'success', text: `Rango CAF DTE ${newCafType} (${start} - ${end}) cargado correctamente.` });
-    } catch (err) {
-      setCafFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Error cargando rango CAF' });
     }
   };
 
@@ -863,81 +818,17 @@ export default function App() {
         )}
 
         {activeTab === 'caf' && session.role === 'ADMIN' && (
-          <div className="dashboard-grid">
-            <section className="panel">
-              <div className="panel-title">
-                <span>Folios CAF Autorizados (dte-sii-service)</span>
-                <span className="badge badge-hero">{cafRanges.length} rangos</span>
-              </div>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Tipo DTE</th>
-                      <th>Rango Autorizado</th>
-                      <th>Último Usado</th>
-                      <th>Disponibles</th>
-                      <th>Ambiente</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cafRanges.map((c) => (
-                      <tr key={`${c.dteType}-${c.rangeStart}`}>
-                        <td><strong>{c.dteType}</strong> — {c.dteTypeName}</td>
-                        <td className="mono">{c.rangeStart} - {c.rangeEnd}</td>
-                        <td className="mono">{c.currentFolio}</td>
-                        <td className="mono" style={{ fontWeight: 700, color: c.remainingFolios < 50 ? 'var(--danger)' : 'var(--hero)' }}>
-                          {c.remainingFolios}
-                        </td>
-                        <td><span className="badge badge-slate">{c.environment}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section className="panel">
-              <div className="panel-title">
-                <span>Cargar Nuevo Rango CAF</span>
-              </div>
-              {cafFeedback && (
-                <div className={`alert ${cafFeedback.type === 'success' ? 'alert-success' : 'alert-error'}`}>
-                  {cafFeedback.text}
-                </div>
-              )}
-              <form onSubmit={handleLoadCafRange}>
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor="caf-type">Tipo DTE</label>
-                    <select id="caf-type" value={newCafType} onChange={(e) => setNewCafType(Number(e.target.value))}>
-                      <option value={39}>39 — Boleta Electrónica</option>
-                      <option value={33}>33 — Factura Electrónica</option>
-                      <option value={61}>61 — Nota de Crédito Electrónica</option>
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="caf-env">Ambiente SII</label>
-                    <select id="caf-env" value={newCafEnv} onChange={(e) => setNewCafEnv(e.target.value)}>
-                      <option value="CERTIFICACION">CERTIFICACION (Maullin)</option>
-                      <option value="PRODUCCION">PRODUCCION (Palena)</option>
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="caf-start">Folio Inicial *</label>
-                    <input id="caf-start" type="number" min="1" required value={newCafStart} onChange={(e) => setNewCafStart(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="caf-end">Folio Final *</label>
-                    <input id="caf-end" type="number" min="1" required value={newCafEnd} onChange={(e) => setNewCafEnd(e.target.value)} />
-                  </div>
-                </div>
-                <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                  Registrar Rango CAF
-                </button>
-              </form>
-            </section>
-          </div>
+          <CafSiiPanel
+            session={session}
+            cafRanges={cafRanges}
+            onCafUpdated={(newRange) => {
+              if (newRange) {
+                setCafRanges((prev) => [...prev, newRange]);
+              } else {
+                loadBackendData(session);
+              }
+            }}
+          />
         )}
       </main>
     </div>

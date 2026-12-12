@@ -1,20 +1,23 @@
 package cl.minimarket.pos.dte.service;
 
+import cl.minimarket.pos.dte.adapter.CafXmlParser;
 import cl.minimarket.pos.dte.adapter.DteXmlBuilder;
 import cl.minimarket.pos.dte.adapter.SiiGatewayAdapter;
 import cl.minimarket.pos.dte.adapter.SiiProperties;
+import cl.minimarket.pos.dte.adapter.SiiXmlSigner;
 import cl.minimarket.pos.dte.dto.CafFolioRequest;
 import cl.minimarket.pos.dte.dto.CafFolioResponse;
 import cl.minimarket.pos.dte.dto.DteDocumentResponse;
 import cl.minimarket.pos.dte.dto.EmitDteRequest;
+import cl.minimarket.pos.dte.dto.SiiConfigStatusResponse;
 import cl.minimarket.pos.dte.exception.DteNotFoundException;
 import cl.minimarket.pos.dte.model.CafFolio;
 import cl.minimarket.pos.dte.model.DteDocument;
 import cl.minimarket.pos.dte.model.DteStatus;
 import cl.minimarket.pos.dte.repository.CafFolioRepository;
 import cl.minimarket.pos.dte.repository.DteDocumentRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +28,6 @@ import java.util.Set;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DteEmissionService {
 
     private static final Set<Integer> SUPPORTED_TYPES = Set.of(33, 39, 61);
@@ -39,6 +41,38 @@ public class DteEmissionService {
     private final DteXmlBuilder xmlBuilder;
     private final SiiGatewayAdapter siiGatewayAdapter;
     private final SiiProperties siiProperties;
+    private final CafXmlParser cafXmlParser;
+    private final SiiXmlSigner siiXmlSigner;
+
+    @Autowired
+    public DteEmissionService(
+            CafFolioRepository cafFolioRepository,
+            DteDocumentRepository dteDocumentRepository,
+            DteXmlBuilder xmlBuilder,
+            SiiGatewayAdapter siiGatewayAdapter,
+            SiiProperties siiProperties,
+            CafXmlParser cafXmlParser,
+            SiiXmlSigner siiXmlSigner
+    ) {
+        this.cafFolioRepository = cafFolioRepository;
+        this.dteDocumentRepository = dteDocumentRepository;
+        this.xmlBuilder = xmlBuilder;
+        this.siiGatewayAdapter = siiGatewayAdapter;
+        this.siiProperties = siiProperties;
+        this.cafXmlParser = cafXmlParser;
+        this.siiXmlSigner = siiXmlSigner;
+    }
+
+    public DteEmissionService(
+            CafFolioRepository cafFolioRepository,
+            DteDocumentRepository dteDocumentRepository,
+            DteXmlBuilder xmlBuilder,
+            SiiGatewayAdapter siiGatewayAdapter,
+            SiiProperties siiProperties
+    ) {
+        this(cafFolioRepository, dteDocumentRepository, xmlBuilder, siiGatewayAdapter, siiProperties,
+                new CafXmlParser(), new SiiXmlSigner());
+    }
 
     @Transactional
     public DteDocumentResponse emit(EmitDteRequest request, String emittedBy) {
@@ -88,7 +122,7 @@ public class DteEmissionService {
         cafFolioRepository.save(caf);
 
         DteXmlBuilder.BuiltDteXml builtXml = xmlBuilder.build(
-                request, folio, siiProperties, rutReceptor, razonSocialReceptor, referenceData
+                request, folio, siiProperties, rutReceptor, razonSocialReceptor, referenceData, caf
         );
 
         DteDocument document = DteDocument.builder()
@@ -109,6 +143,8 @@ public class DteEmissionService {
                 .siiStatus(DteStatus.GENERATED)
                 .xmlContent(builtXml.xmlContent())
                 .tedXml(builtXml.tedXml())
+                .signed(builtXml.signed())
+                .envioDteXml(builtXml.envioDteXml())
                 .emittedBy(emittedBy)
                 .build();
 
@@ -118,9 +154,9 @@ public class DteEmissionService {
         document.setSiiGlosa(submission.glosa());
 
         DteDocument saved = dteDocumentRepository.save(document);
-        log.info("DTE emitido id={} tipo={} folio={} saleId={} refType={} refFolio={} status={} trackId={}",
+        log.info("DTE emitido id={} tipo={} folio={} saleId={} signed={} status={} trackId={}",
                 saved.getId(), saved.getDteType(), saved.getFolio(), saved.getSaleId(),
-                saved.getRefDteType(), saved.getRefFolio(), saved.getSiiStatus(), saved.getSiiTrackId());
+                saved.getSigned(), saved.getSiiStatus(), saved.getSiiTrackId());
         return toResponse(saved);
     }
 
@@ -136,6 +172,17 @@ public class DteEmissionService {
         DteDocument doc = dteDocumentRepository.findById(id)
                 .orElseThrow(() -> new DteNotFoundException("Documento DTE no encontrado con id: " + id));
         return doc.getXmlContent();
+    }
+
+    @Transactional(readOnly = true)
+    public String getEnvioXmlById(Long id) {
+        DteDocument doc = dteDocumentRepository.findById(id)
+                .orElseThrow(() -> new DteNotFoundException("Documento DTE no encontrado con id: " + id));
+        if (doc.getEnvioDteXml() == null || doc.getEnvioDteXml().isBlank()) {
+            throw new DteNotFoundException(
+                    "El documento DTE id=" + id + " no posee sobre <EnvioDTE> firmado (configure certificado PKCS#12 en sii.cert-path)");
+        }
+        return doc.getEnvioDteXml();
     }
 
     @Transactional(readOnly = true)
@@ -201,12 +248,61 @@ public class DteEmissionService {
                 .currentFolio(request.rangeStart() - 1)
                 .environment(env)
                 .active(Boolean.TRUE)
+                .hasCafXml(Boolean.FALSE)
                 .build();
 
         CafFolio saved = cafFolioRepository.save(caf);
-        log.info("Nuevo rango CAF cargado tipo={} rango={}-{} env={}",
+        log.info("Nuevo rango CAF manual cargado tipo={} rango={}-{} env={}",
                 saved.getDteType(), saved.getRangeStart(), saved.getRangeEnd(), saved.getEnvironment());
         return toCafResponse(saved);
+    }
+
+    @Transactional
+    public CafFolioResponse loadCafXml(byte[] xmlBytes, String environment) {
+        CafXmlParser.ParsedCaf parsed = cafXmlParser.parse(xmlBytes);
+        // Validar inmediatamente que la clave privada RSASK es una clave RSA válida
+        siiXmlSigner.parseRsaPrivateKey(parsed.privateKeyPem());
+
+        String env = (environment != null && !environment.isBlank())
+                ? environment.trim().toUpperCase()
+                : "CERTIFICACION";
+
+        CafFolio caf = CafFolio.builder()
+                .dteType(parsed.dteType())
+                .rangeStart(parsed.rangeStart())
+                .rangeEnd(parsed.rangeEnd())
+                .currentFolio(parsed.rangeStart() - 1)
+                .environment(env)
+                .active(Boolean.TRUE)
+                .rutEmisor(parsed.rutEmisor())
+                .authorizationDate(parsed.authorizationDate())
+                .cafXml(parsed.cafNodeXml())
+                .privateKeyPem(parsed.privateKeyPem())
+                .hasCafXml(Boolean.TRUE)
+                .build();
+
+        CafFolio saved = cafFolioRepository.save(caf);
+        log.info("CAF XML oficial SII cargado id={} rut={} tipo={} rango={}-{} env={}",
+                saved.getId(), saved.getRutEmisor(), saved.getDteType(),
+                saved.getRangeStart(), saved.getRangeEnd(), saved.getEnvironment());
+        return toCafResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public SiiConfigStatusResponse getSiiConfigStatus() {
+        SiiXmlSigner.CertificateStatus cert = siiXmlSigner.inspectCertificate(siiProperties);
+        return new SiiConfigStatusResponse(
+                siiProperties.provider() != null ? siiProperties.provider() : "mock",
+                siiProperties.resolvedHttpProvider(),
+                siiProperties.apiUrl(),
+                siiProperties.rutEmisor(),
+                siiProperties.razonSocial(),
+                cert.configured(),
+                cert.subject(),
+                cert.issuer(),
+                cert.validUntil(),
+                cert.validNow()
+        );
     }
 
     private void validateRequest(EmitDteRequest request) {
@@ -264,7 +360,8 @@ public class DteEmissionService {
                 doc.getRefFolio(),
                 doc.getRefDate(),
                 doc.getRefCodRef(),
-                doc.getRefReason()
+                doc.getRefReason(),
+                Boolean.TRUE.equals(doc.getSigned())
         );
     }
 
@@ -279,7 +376,10 @@ public class DteEmissionService {
                 caf.remainingFolios(),
                 caf.getEnvironment(),
                 caf.getActive(),
-                caf.getLoadedAt()
+                caf.getLoadedAt(),
+                caf.getRutEmisor(),
+                caf.getAuthorizationDate(),
+                Boolean.TRUE.equals(caf.getHasCafXml())
         );
     }
 }

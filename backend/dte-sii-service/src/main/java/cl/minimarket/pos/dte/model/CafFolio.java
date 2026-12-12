@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -48,12 +49,31 @@ public class CafFolio {
     @Column(name = "active", nullable = false)
     private Boolean active = Boolean.TRUE;
 
+    @Column(name = "rut_emisor", length = 20)
+    private String rutEmisor;
+
+    @Column(name = "authorization_date")
+    private LocalDate authorizationDate;
+
+    @Column(name = "caf_xml", columnDefinition = "TEXT")
+    private String cafXml;
+
+    @Column(name = "private_key_pem", columnDefinition = "TEXT")
+    private String privateKeyPem;
+
+    @Builder.Default
+    @Column(name = "has_caf_xml", nullable = false)
+    private Boolean hasCafXml = Boolean.FALSE;
+
     @Column(name = "loaded_at", nullable = false, updatable = false)
     private OffsetDateTime loadedAt;
 
     @PrePersist
     void onCreate() {
         this.loadedAt = OffsetDateTime.now();
+        if (this.hasCafXml == null) {
+            this.hasCafXml = Boolean.FALSE;
+        }
     }
 
     public long remainingFolios() {

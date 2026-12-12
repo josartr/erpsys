@@ -269,4 +269,18 @@ export const erpApi = {
       },
       token
     ),
+
+  uploadCafXml: (xmlContent: string, environment: string, token: string) =>
+    request<CafRange>(
+      `/api/dte/caf/xml/raw?environment=${encodeURIComponent(environment)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xmlContent,
+      },
+      token
+    ),
+
+  getSiiConfigStatus: (token: string) =>
+    request<import('../types/erp').SiiConfigStatus>('/api/dte/sii/config-status', {}, token),
 };

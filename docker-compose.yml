@@ -76,6 +76,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-minimarket123}
       JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
       SII_PROVIDER: ${SII_PROVIDER:-mock}
+      SII_HTTP_PROVIDER: ${SII_HTTP_PROVIDER:-generic}
       SII_RUT_EMISOR: ${SII_RUT_EMISOR:-76123456-7}
       SII_RAZON_SOCIAL: ${SII_RAZON_SOCIAL:-MINIMARKET ERP CHILE SPA}
       SII_GIRO: ${SII_GIRO:-VENTA AL POR MENOR EN COMERCIOS DE ALIMENTOS Y BEBIDAS}
@@ -84,6 +85,12 @@ services:
       SII_CMNA_ORIGEN: ${SII_CMNA_ORIGEN:-PROVIDENCIA}
       SII_API_URL: ${SII_API_URL:-https://maullin.sii.cl}
       SII_API_KEY: ${SII_API_KEY:-}
+      SII_CERT_PATH: ${SII_CERT_PATH:-}
+      SII_CERT_PASSWORD: ${SII_CERT_PASSWORD:-}
+      SII_CERT_ALIAS: ${SII_CERT_ALIAS:-}
+      SII_RUT_ENVIA: ${SII_RUT_ENVIA:-76123456-7}
+      SII_FCH_RESOL: ${SII_FCH_RESOL:-2026-01-01}
+      SII_NRO_RESOL: ${SII_NRO_RESOL:-0}
     depends_on:
       postgres:
         condition: service_healthy

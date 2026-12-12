@@ -4,6 +4,7 @@ import cl.minimarket.pos.dte.dto.CafFolioRequest;
 import cl.minimarket.pos.dte.dto.CafFolioResponse;
 import cl.minimarket.pos.dte.dto.DteDocumentResponse;
 import cl.minimarket.pos.dte.dto.EmitDteRequest;
+import cl.minimarket.pos.dte.dto.SiiConfigStatusResponse;
 import cl.minimarket.pos.dte.model.DteStatus;
 import cl.minimarket.pos.dte.security.JwtUserPrincipal;
 import cl.minimarket.pos.dte.service.DteEmissionService;
@@ -25,7 +26,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
@@ -34,14 +38,14 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 @RestController
 @RequestMapping("/api/dte")
 @RequiredArgsConstructor
-@Tag(name = "DTE SII Chile", description = "Emisión de Boletas (39), Facturas Electrónicas (33) y gestión de folios CAF")
+@Tag(name = "DTE SII Chile", description = "Emisión de Boletas (39), Facturas (33), Notas de Crédito (61), CAF .xml oficial y firma XMLDSig SII")
 public class DteController {
 
     private final DteEmissionService dteEmissionService;
 
     @PostMapping("/emit")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Emitir DTE (Boleta 39 / Factura 33)", description = "Asigna folio CAF, construye XML + TED y envía el documento al adaptador SII.")
+    @Operation(summary = "Emitir DTE (Boleta 39 / Factura 33 / NC 61)", description = "Asigna folio CAF, construye XML + TED (RSA si hay CAF .xml), firma XMLDSig si hay .pfx/.p12 y envía al adaptador SII.")
     public ResponseEntity<EntityModel<DteDocumentResponse>> emit(
             @Valid @RequestBody EmitDteRequest request,
             @AuthenticationPrincipal JwtUserPrincipal principal
@@ -77,11 +81,20 @@ public class DteController {
 
     @GetMapping(value = "/{id}/xml", produces = MediaType.APPLICATION_XML_VALUE)
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Descargar XML DTE", description = "Devuelve el XML DTE estándar SII con nodo TED.")
+    @Operation(summary = "Descargar XML DTE", description = "Devuelve el XML DTE estándar SII con nodo TED y firma XMLDSig si está habilitada.")
     public ResponseEntity<String> getXml(@PathVariable Long id) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .body(dteEmissionService.getXmlById(id));
+    }
+
+    @GetMapping(value = "/{id}/envio-xml", produces = MediaType.APPLICATION_XML_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Descargar sobre EnvioDTE firmado", description = "Devuelve el XML <EnvioDTE><SetDTE> firmado con certificado .pfx/.p12 listo para carga al SII (solo ADMIN).")
+    public ResponseEntity<String> getEnvioXml(@PathVariable Long id) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .body(dteEmissionService.getEnvioXmlById(id));
     }
 
     @GetMapping("/by-sale/{saleId}")
@@ -120,9 +133,38 @@ public class DteController {
 
     @PostMapping("/caf")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Cargar nuevo rango CAF", description = "Registra un nuevo rango de folios autorizados por el SII (solo ADMIN).")
+    @Operation(summary = "Cargar nuevo rango CAF manual", description = "Registra un nuevo rango de folios autorizados por el SII (solo ADMIN).")
     public ResponseEntity<CafFolioResponse> loadCafRange(@Valid @RequestBody CafFolioRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(dteEmissionService.loadCafRange(request));
+    }
+
+    @PostMapping(value = "/caf/xml", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Subir archivo CAF .xml oficial del SII", description = "Parsea un archivo CAF .xml oficial (<AUTORIZACION><CAF>...<RSASK>), valida su clave RSA y activa el rango de folios (solo ADMIN).")
+    public ResponseEntity<CafFolioResponse> uploadCafXmlFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(defaultValue = "CERTIFICACION") String environment
+    ) throws IOException {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(dteEmissionService.loadCafXml(file.getBytes(), environment));
+    }
+
+    @PostMapping(value = "/caf/xml/raw", consumes = {MediaType.APPLICATION_XML_VALUE, MediaType.TEXT_XML_VALUE, MediaType.TEXT_PLAIN_VALUE})
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Cargar CAF .xml oficial del SII (raw)", description = "Recibe el contenido XML del archivo CAF SII en el cuerpo HTTP y registra el rango con firma RSA del TED (solo ADMIN).")
+    public ResponseEntity<CafFolioResponse> uploadCafXmlRaw(
+            @RequestBody String xmlContent,
+            @RequestParam(defaultValue = "CERTIFICACION") String environment
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(dteEmissionService.loadCafXml(xmlContent.getBytes(StandardCharsets.ISO_8859_1), environment));
+    }
+
+    @GetMapping("/sii/config-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Estado de configuración SII y certificado digital", description = "Informa el adaptador activo (mock/http), proveedor DTE y vigencia del certificado PKCS#12 sin exponer claves (solo ADMIN).")
+    public ResponseEntity<SiiConfigStatusResponse> getSiiConfigStatus() {
+        return ResponseEntity.ok(dteEmissionService.getSiiConfigStatus());
     }
 
     private EntityModel<DteDocumentResponse> toModel(DteDocumentResponse doc) {

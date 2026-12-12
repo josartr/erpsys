@@ -90,6 +90,13 @@ public class DteDocument {
     @Column(name = "ted_xml", columnDefinition = "TEXT")
     private String tedXml;
 
+    @Builder.Default
+    @Column(name = "signed", nullable = false)
+    private Boolean signed = Boolean.FALSE;
+
+    @Column(name = "envio_dte_xml", columnDefinition = "TEXT")
+    private String envioDteXml;
+
     @Column(name = "emitted_by", length = 150)
     private String emittedBy;
 
@@ -99,5 +106,8 @@ public class DteDocument {
     @PrePersist
     void onCreate() {
         this.emittedAt = OffsetDateTime.now();
+        if (this.signed == null) {
+            this.signed = Boolean.FALSE;
+        }
     }
 }

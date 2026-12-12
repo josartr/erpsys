@@ -26,7 +26,8 @@ public record DteDocumentResponse(
         Long refFolio,
         LocalDate refDate,
         Integer refCodRef,
-        String refReason
+        String refReason,
+        boolean signed
 ) {
     public DteDocumentResponse(
             Long id,
@@ -47,6 +48,33 @@ public record DteDocumentResponse(
     ) {
         this(id, saleId, dteType, dteTypeName, folio, rutEmisor, rutReceptor, razonSocialReceptor,
                 montoNeto, montoIva, montoTotal, siiTrackId, siiStatus, siiGlosa, emittedAt,
-                null, null, null, null, null);
+                null, null, null, null, null, false);
+    }
+
+    public DteDocumentResponse(
+            Long id,
+            Long saleId,
+            Integer dteType,
+            String dteTypeName,
+            Long folio,
+            String rutEmisor,
+            String rutReceptor,
+            String razonSocialReceptor,
+            BigDecimal montoNeto,
+            BigDecimal montoIva,
+            BigDecimal montoTotal,
+            String siiTrackId,
+            DteStatus siiStatus,
+            String siiGlosa,
+            OffsetDateTime emittedAt,
+            Integer refDteType,
+            Long refFolio,
+            LocalDate refDate,
+            Integer refCodRef,
+            String refReason
+    ) {
+        this(id, saleId, dteType, dteTypeName, folio, rutEmisor, rutReceptor, razonSocialReceptor,
+                montoNeto, montoIva, montoTotal, siiTrackId, siiStatus, siiGlosa, emittedAt,
+                refDteType, refFolio, refDate, refCodRef, refReason, false);
     }
 }

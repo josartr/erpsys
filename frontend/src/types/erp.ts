@@ -180,6 +180,22 @@ export interface CafRange {
   remainingFolios: number;
   environment: string;
   active?: boolean;
+  rutEmisor?: string | null;
+  authorizationDate?: string | null;
+  hasCafXml?: boolean;
+}
+
+export interface SiiConfigStatus {
+  provider: string;
+  httpProvider: string;
+  apiUrl: string;
+  rutEmisor: string;
+  razonSocial: string;
+  certificateConfigured: boolean;
+  certificateSubject?: string | null;
+  certificateIssuer?: string | null;
+  certificateValidUntil?: string | null;
+  certificateValidNow: boolean;
 }
 
 export interface CashRegister {

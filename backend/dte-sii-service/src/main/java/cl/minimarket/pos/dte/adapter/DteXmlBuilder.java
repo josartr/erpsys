@@ -1,6 +1,8 @@
 package cl.minimarket.pos.dte.adapter;
 
 import cl.minimarket.pos.dte.dto.EmitDteRequest;
+import cl.minimarket.pos.dte.model.CafFolio;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.RoundingMode;
@@ -14,9 +16,24 @@ import java.util.Base64;
 /**
  * Construye el XML estándar DTE SII Chile (Boleta Electrónica Tipo 39, Factura Electrónica Tipo 33,
  * Nota de Crédito Tipo 61) junto con su nodo TED (Timbre Electrónico de DTE).
+ *
+ * - Si el rango CAF posee XML oficial (<CAF> + <RSASK>), embebe <CAF> en <DD> y firma <FRMT> con SHA1withRSA real.
+ * - Si SiiProperties configura un certificado digital PKCS#12 (.pfx/.p12), aplica firma digital XMLDSig
+ *   tanto al <Documento> como al sobre <EnvioDTE><SetDTE>.
  */
 @Component
 public class DteXmlBuilder {
+
+    private final SiiXmlSigner xmlSigner;
+
+    public DteXmlBuilder() {
+        this(new SiiXmlSigner());
+    }
+
+    @Autowired
+    public DteXmlBuilder(SiiXmlSigner xmlSigner) {
+        this.xmlSigner = xmlSigner;
+    }
 
     public BuiltDteXml build(
             EmitDteRequest request,
@@ -35,7 +52,7 @@ public class DteXmlBuilder {
                                 ? request.refReason().trim()
                                 : "Anulación de documento tributario")
                 : null;
-        return build(request, folio, emitter, rutReceptor, razonSocialReceptor, ref);
+        return build(request, folio, emitter, rutReceptor, razonSocialReceptor, ref, null);
     }
 
     public BuiltDteXml build(
@@ -45,6 +62,18 @@ public class DteXmlBuilder {
             String rutReceptor,
             String razonSocialReceptor,
             ReferenceData reference
+    ) {
+        return build(request, folio, emitter, rutReceptor, razonSocialReceptor, reference, null);
+    }
+
+    public BuiltDteXml build(
+            EmitDteRequest request,
+            long folio,
+            SiiProperties emitter,
+            String rutReceptor,
+            String razonSocialReceptor,
+            ReferenceData reference,
+            CafFolio cafFolio
     ) {
         String docId = "T" + request.dteType() + "F" + folio;
         String today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
@@ -58,19 +87,32 @@ public class DteXmlBuilder {
         String montoIva = request.montoIva().setScale(0, RoundingMode.HALF_UP).toPlainString();
         String montoTotal = request.montoTotal().setScale(0, RoundingMode.HALF_UP).toPlainString();
 
-        String dd = "<DD>"
-                + "<RE>" + escapeXml(emitter.rutEmisor()) + "</RE>"
-                + "<TD>" + request.dteType() + "</TD>"
-                + "<F>" + folio + "</F>"
-                + "<FE>" + today + "</FE>"
-                + "<RR>" + escapeXml(rutReceptor) + "</RR>"
-                + "<RSR>" + escapeXml(razonSocialReceptor) + "</RSR>"
-                + "<MNT>" + montoTotal + "</MNT>"
-                + "<IT1>" + escapeXml(firstItem) + "</IT1>"
-                + "<TSTED>" + timestamp + "</TSTED>"
-                + "</DD>";
+        boolean hasRealCaf = cafFolio != null
+                && Boolean.TRUE.equals(cafFolio.getHasCafXml())
+                && cafFolio.getCafXml() != null && !cafFolio.getCafXml().isBlank()
+                && cafFolio.getPrivateKeyPem() != null && !cafFolio.getPrivateKeyPem().isBlank();
 
-        String signature = computeDigestSignature(dd);
+        StringBuilder ddBuilder = new StringBuilder();
+        ddBuilder.append("<DD>")
+                .append("<RE>").append(escapeXml(emitter.rutEmisor())).append("</RE>")
+                .append("<TD>").append(request.dteType()).append("</TD>")
+                .append("<F>").append(folio).append("</F>")
+                .append("<FE>").append(today).append("</FE>")
+                .append("<RR>").append(escapeXml(rutReceptor)).append("</RR>")
+                .append("<RSR>").append(escapeXml(razonSocialReceptor)).append("</RSR>")
+                .append("<MNT>").append(montoTotal).append("</MNT>")
+                .append("<IT1>").append(escapeXml(firstItem)).append("</IT1>");
+        if (hasRealCaf) {
+            ddBuilder.append(cafFolio.getCafXml().trim());
+        }
+        ddBuilder.append("<TSTED>").append(timestamp).append("</TSTED>")
+                .append("</DD>");
+
+        String dd = ddBuilder.toString();
+        String signature = hasRealCaf
+                ? xmlSigner.signTedDd(dd, cafFolio.getPrivateKeyPem())
+                : computeFallbackDigestSignature(dd);
+
         String tedXml = "<TED version=\"1.0\">" + dd
                 + "<FRMT algoritmo=\"SHA1withRSA\">" + signature + "</FRMT>"
                 + "</TED>";
@@ -146,10 +188,20 @@ public class DteXmlBuilder {
                 .append("  </Documento>\n")
                 .append("</DTE>\n");
 
-        return new BuiltDteXml(xml.toString(), tedXml);
+        String finalXml = xml.toString();
+        String envioDteXml = null;
+        boolean signed = false;
+
+        if (emitter.hasCertificateConfigured()) {
+            finalXml = xmlSigner.signDteDocumento(finalXml, docId, emitter);
+            envioDteXml = xmlSigner.buildAndSignEnvioDte(finalXml, request.dteType(), rutReceptor, emitter);
+            signed = true;
+        }
+
+        return new BuiltDteXml(finalXml, tedXml, envioDteXml, signed);
     }
 
-    private String computeDigestSignature(String dd) {
+    private String computeFallbackDigestSignature(String dd) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] digest = md.digest(dd.getBytes(StandardCharsets.UTF_8));
@@ -168,7 +220,10 @@ public class DteXmlBuilder {
                 .replace("'", "&apos;");
     }
 
-    public record BuiltDteXml(String xmlContent, String tedXml) {
+    public record BuiltDteXml(String xmlContent, String tedXml, String envioDteXml, boolean signed) {
+        public BuiltDteXml(String xmlContent, String tedXml) {
+            this(xmlContent, tedXml, null, false);
+        }
     }
 
     public record ReferenceData(

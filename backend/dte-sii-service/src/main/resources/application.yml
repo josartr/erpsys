@@ -27,6 +27,7 @@ jwt:
 
 sii:
   provider: ${SII_PROVIDER:mock}
+  http-provider: ${SII_HTTP_PROVIDER:generic}
   rut-emisor: ${SII_RUT_EMISOR:76123456-7}
   razon-social: ${SII_RAZON_SOCIAL:MINIMARKET ERP CHILE SPA}
   giro: ${SII_GIRO:VENTA AL POR MENOR EN COMERCIOS DE ALIMENTOS Y BEBIDAS}
@@ -35,6 +36,12 @@ sii:
   cmna-origen: ${SII_CMNA_ORIGEN:PROVIDENCIA}
   api-url: ${SII_API_URL:https://maullin.sii.cl}
   api-key: ${SII_API_KEY:}
+  cert-path: ${SII_CERT_PATH:}
+  cert-password: ${SII_CERT_PASSWORD:}
+  cert-alias: ${SII_CERT_ALIAS:}
+  rut-envia: ${SII_RUT_ENVIA:76123456-7}
+  fch-resol: ${SII_FCH_RESOL:2026-01-01}
+  nro-resol: ${SII_NRO_RESOL:0}
 
 springdoc:
   swagger-ui:
