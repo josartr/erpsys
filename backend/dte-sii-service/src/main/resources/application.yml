@@ -1,0 +1,47 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: dte-sii-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/db_minimarket_dte}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+jwt:
+  secret: ${JWT_SECRET:minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+
+sii:
+  provider: ${SII_PROVIDER:mock}
+  rut-emisor: ${SII_RUT_EMISOR:76123456-7}
+  razon-social: ${SII_RAZON_SOCIAL:MINIMARKET ERP CHILE SPA}
+  giro: ${SII_GIRO:VENTA AL POR MENOR EN COMERCIOS DE ALIMENTOS Y BEBIDAS}
+  acteco: ${SII_ACTECO:471100}
+  dir-origen: ${SII_DIR_ORIGEN:AV PROVIDENCIA 1234}
+  cmna-origen: ${SII_CMNA_ORIGEN:PROVIDENCIA}
+  api-url: ${SII_API_URL:https://maullin.sii.cl}
+  api-key: ${SII_API_KEY:}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,199 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: minimarket-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${DB_USERNAME:-minimarket}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-minimarket123}
+      TZ: America/Santiago
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-minimarket} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  user-auth-service:
+    build:
+      context: ./backend/user-auth-service
+    container_name: minimarket-user-auth
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/db_minimarket_users
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-minimarket}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-minimarket123}
+      JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  inventory-service:
+    build:
+      context: ./backend/inventory-service
+    container_name: minimarket-inventory
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/db_minimarket_inventory
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-minimarket}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-minimarket123}
+      JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  dte-sii-service:
+    build:
+      context: ./backend/dte-sii-service
+    container_name: minimarket-dte-sii
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/db_minimarket_dte
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-minimarket}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-minimarket123}
+      JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+      SII_PROVIDER: ${SII_PROVIDER:-mock}
+      SII_RUT_EMISOR: ${SII_RUT_EMISOR:-76123456-7}
+      SII_RAZON_SOCIAL: ${SII_RAZON_SOCIAL:-MINIMARKET ERP CHILE SPA}
+      SII_GIRO: ${SII_GIRO:-VENTA AL POR MENOR EN COMERCIOS DE ALIMENTOS Y BEBIDAS}
+      SII_ACTECO: ${SII_ACTECO:-471100}
+      SII_DIR_ORIGEN: ${SII_DIR_ORIGEN:-AV PROVIDENCIA 1234}
+      SII_CMNA_ORIGEN: ${SII_CMNA_ORIGEN:-PROVIDENCIA}
+      SII_API_URL: ${SII_API_URL:-https://maullin.sii.cl}
+      SII_API_KEY: ${SII_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  sales-service:
+    build:
+      context: ./backend/sales-service
+    container_name: minimarket-sales
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/db_minimarket_sales
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-minimarket}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-minimarket123}
+      JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      DTE_SII_SERVICE_URL: http://dte-sii-service:8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      dte-sii-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  bff-service:
+    build:
+      context: ./backend/bff-service
+    container_name: minimarket-bff
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      USER_AUTH_SERVICE_URL: http://user-auth-service:8081
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      SALES_SERVICE_URL: http://sales-service:8083
+      DTE_SII_SERVICE_URL: http://dte-sii-service:8084
+      JWT_SECRET: ${JWT_SECRET:-minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+    depends_on:
+      user-auth-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
+      dte-sii-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api-gateway:
+    build:
+      context: ./backend/api-gateway
+    container_name: minimarket-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      USER_AUTH_SERVICE_URL: http://user-auth-service:8081
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      SALES_SERVICE_URL: http://sales-service:8083
+      DTE_SII_SERVICE_URL: http://dte-sii-service:8084
+      BFF_SERVICE_URL: http://bff-service:8085
+    depends_on:
+      user-auth-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
+      dte-sii-service:
+        condition: service_healthy
+      bff-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  adminer:
+    image: adminer:latest
+    container_name: minimarket-adminer
+    restart: unless-stopped
+    ports:
+      - "8088:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+    driver: local

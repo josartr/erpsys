@@ -1,0 +1,254 @@
+{
+  "info": {
+    "_postman_id": "minimarket-erp-collection-2026",
+    "name": "Minimarket ERP Platform (Chile)",
+    "description": "Colección completa del ERP: Auth, Inventory + Importación XML Proveedores, Sales/POS, DTE SII Chile (Boletas 39 / Facturas 33), BFF y API Gateway.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Auth & Users (8081)",
+      "item": [
+        {
+          "name": "Login Admin",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "if (pm.response.code === 200) {",
+                "  const json = pm.response.json();",
+                "  if (json.token) pm.environment.set('token_admin', json.token);",
+                "}"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@minimarket.cl\",\n  \"password\": \"admin123\"\n}" },
+            "url": "{{gateway_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Login Cajero",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "if (pm.response.code === 200) {",
+                "  const json = pm.response.json();",
+                "  if (json.token) pm.environment.set('token_cashier', json.token);",
+                "}"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"cajero1@minimarket.cl\",\n  \"password\": \"cajero123\"\n}" },
+            "url": "{{gateway_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Listar Usuarios (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/users"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Inventory & Importación XML Proveedores (8082)",
+      "item": [
+        {
+          "name": "Escanear Pack 6 Latas",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_cashier}}" }],
+            "url": "{{gateway_url}}/api/products/scan/7801610001066"
+          }
+        },
+        {
+          "name": "Escanear PLU 101 (Pan Granel)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_cashier}}" }],
+            "url": "{{gateway_url}}/api/products/scan/101"
+          }
+        },
+        {
+          "name": "Importar Factura XML Proveedor (Raw DTE 33 - ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token_admin}}" },
+              { "key": "Content-Type", "value": "application/xml" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<DTE xmlns=\"http://www.sii.cl/SiiDte\" version=\"1.0\">\n  <Documento ID=\"F90001\">\n    <Encabezado>\n      <IdDoc><TipoDTE>33</TipoDTE><Folio>90001</Folio><FchEmis>2026-12-12</FchEmis></IdDoc>\n      <Emisor><RUTEmisor>76543210-K</RUTEmisor><RznSoc>Distribuidora Central SpA</RznSoc></Emisor>\n      <Totales><MntNeto>36000</MntNeto><IVA>6840</IVA><MntTotal>42840</MntTotal></Totales>\n    </Encabezado>\n    <Detalle>\n      <NroLinDet>1</NroLinDet>\n      <CdgItem><TpoCodigo>EAN13</TpoCodigo><VlrCodigo>7801610001011</VlrCodigo></CdgItem>\n      <NmbItem>Bebida Cola Lata 350ml</NmbItem>\n      <QtyItem>24</QtyItem>\n      <PrcItem>620</PrcItem>\n      <MontoItem>14880</MontoItem>\n    </Detalle>\n    <Detalle>\n      <NroLinDet>2</NroLinDet>\n      <CdgItem><TpoCodigo>EAN13</TpoCodigo><VlrCodigo>7808888111222</VlrCodigo></CdgItem>\n      <NmbItem>Aceite Maravilla 1L</NmbItem>\n      <QtyItem>12</QtyItem>\n      <PrcItem>1760</PrcItem>\n      <MontoItem>21120</MontoItem>\n    </Detalle>\n  </Documento>\n</DTE>"
+            },
+            "url": "{{gateway_url}}/api/inventory/xml-import/raw"
+          }
+        },
+        {
+          "name": "Historial Facturas XML Importadas (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/inventory/xml-import"
+          }
+        },
+        {
+          "name": "Productos Stock Bajo (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/products/low-stock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Sales / POS & Turnos (8083)",
+      "item": [
+        {
+          "name": "Listar Cajas",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_cashier}}" }],
+            "url": "{{gateway_url}}/api/cash-registers"
+          }
+        },
+        {
+          "name": "Abrir Turno Caja Principal",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "if (pm.response.code === 201) {",
+                "  const json = pm.response.json();",
+                "  if (json.id) pm.environment.set('shift_id', json.id);",
+                "}"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token_cashier}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"cashRegisterId\": 1,\n  \"openingAmount\": 50000.00\n}" },
+            "url": "{{gateway_url}}/api/shifts/open"
+          }
+        },
+        {
+          "name": "Registrar Venta POS + Boleta Electrónica (DTE 39)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token_cashier}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cashShiftId\": {{shift_id}},\n  \"paymentMethod\": \"CASH\",\n  \"dteType\": 39,\n  \"items\": [\n    {\n      \"productId\": 1,\n      \"barcodeScanned\": \"7801610001066\",\n      \"productName\": \"Bebida Cola Lata 350ml (Pack 6)\",\n      \"unitType\": \"UNIT\",\n      \"quantity\": 1,\n      \"conversionFactor\": 6,\n      \"unitPrice\": 5400.00,\n      \"discountAmount\": 0\n    }\n  ]\n}"
+            },
+            "url": "{{gateway_url}}/api/sales"
+          }
+        },
+        {
+          "name": "Registrar Venta POS + Factura Electrónica (DTE 33)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token_cashier}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cashShiftId\": {{shift_id}},\n  \"paymentMethod\": \"TRANSFER\",\n  \"dteType\": 33,\n  \"rutReceptor\": \"77112233-4\",\n  \"razonSocialReceptor\": \"COMERCIAL CLIENTE SPA\",\n  \"items\": [\n    {\n      \"productId\": 2,\n      \"barcodeScanned\": \"101\",\n      \"productName\": \"Pan Marraqueta\",\n      \"unitType\": \"WEIGHT\",\n      \"quantity\": 2.5,\n      \"conversionFactor\": 1,\n      \"unitPrice\": 2190.00,\n      \"discountAmount\": 0\n    }\n  ]\n}"
+            },
+            "url": "{{gateway_url}}/api/sales"
+          }
+        },
+        {
+          "name": "Resumen Diario de Ventas (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/sales/summary/daily"
+          }
+        },
+        {
+          "name": "Cerrar Turno Caja",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token_cashier}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"closingAmount\": 55400.00\n}" },
+            "url": "{{gateway_url}}/api/shifts/{{shift_id}}/close"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. DTE SII Chile (8084)",
+      "item": [
+        {
+          "name": "Listar DTE Emitidos (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/dte"
+          }
+        },
+        {
+          "name": "Descargar XML DTE #1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/dte/1/xml"
+          }
+        },
+        {
+          "name": "Consultar Folios CAF Disponibles (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/dte/caf"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. BFF — Dashboard & ERP Overview (8085)",
+      "item": [
+        {
+          "name": "Dashboard POS",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/bff/dashboard"
+          }
+        },
+        {
+          "name": "ERP Overview Ejecutivo (ADMIN)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token_admin}}" }],
+            "url": "{{gateway_url}}/api/bff/erp-overview"
+          }
+        }
+      ]
+    }
+  ]
+}

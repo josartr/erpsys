@@ -1,0 +1,22 @@
+# Build & Gradle
+**/build/
+**/.gradle/
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# Environment & Secrets
+.env
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Frontend
+**/node_modules/
+**/dist/
+*.tsbuildinfo

@@ -1,0 +1,33 @@
+server:
+  port: ${SERVER_PORT:8085}
+
+spring:
+  application:
+    name: bff-service
+  main:
+    web-application-type: servlet
+  jackson:
+    default-property-inclusion: non_null
+
+services:
+  user-auth:
+    url: ${USER_AUTH_SERVICE_URL:http://localhost:8081}
+  inventory:
+    url: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+  sales:
+    url: ${SALES_SERVICE_URL:http://localhost:8083}
+  dte-sii:
+    url: ${DTE_SII_SERVICE_URL:http://localhost:8084}
+
+jwt:
+  secret: ${JWT_SECRET:minimarket-pos-secret-de-256-bits-para-jwt-firma-hmac-sha256}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
