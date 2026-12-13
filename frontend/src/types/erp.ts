@@ -1,7 +1,8 @@
 export type Role = 'ADMIN' | 'CASHIER';
 export type UnitType = 'UNIT' | 'WEIGHT';
-export type PaymentMethod = 'CASH' | 'DEBIT' | 'CREDIT' | 'TRANSFER' | 'MIXED';
-export type DteType = 39 | 33 | 61;
+export type PaymentMethod = 'CASH' | 'DEBIT' | 'CREDIT' | 'TRANSFER' | 'MIXED' | 'JUNAEB';
+export type JunaebProvider = 'EDENRED' | 'PLUXEE' | 'SODEXO' | 'AMIPASS';
+export type DteType = 39 | 33 | 61 | 0;
 export type SaleStatus = 'COMPLETED' | 'CANCELLED';
 export type ShiftStatus = 'OPEN' | 'CLOSED';
 
@@ -90,8 +91,8 @@ export interface SaleRecord {
   totalAmount: number;
   paymentMethod: PaymentMethod;
   siiDteType: DteType;
-  siiFolio: number;
-  siiTrackId: string;
+  siiFolio?: number | null;
+  siiTrackId?: string | null;
   siiStatus: string;
   status: SaleStatus;
   cancelledAt?: string | null;
@@ -100,6 +101,10 @@ export interface SaleRecord {
   creditNoteFolio?: number | null;
   creditNoteTrackId?: string | null;
   creditNoteStatus?: string | null;
+  junaebVoucherCode?: string | null;
+  junaebProvider?: string | null;
+  junaebBeneficiaryRut?: string | null;
+  junaebCardLast4?: string | null;
   createdAt: string;
   items: Array<{
     id: number;
@@ -168,6 +173,10 @@ export interface EmittedDocument {
   refDate?: string | null;
   refCodRef?: number | null;
   refReason?: string | null;
+  junaebVoucherCode?: string | null;
+  junaebProvider?: string | null;
+  junaebBeneficiaryRut?: string | null;
+  junaebCardLast4?: string | null;
 }
 
 export interface CafRange {

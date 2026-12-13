@@ -5,5 +5,6 @@ public enum PaymentMethod {
     DEBIT,
     CREDIT,
     TRANSFER,
-    MIXED
+    MIXED,
+    JUNAEB
 }

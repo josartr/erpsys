@@ -34,6 +34,8 @@ export const paymentMethodLabel = (method: PaymentMethod | string): string => {
       return 'Transferencia';
     case 'MIXED':
       return 'Mixto';
+    case 'JUNAEB':
+      return 'Tarjeta JUNAEB (BAES)';
     default:
       return method;
   }
@@ -41,6 +43,8 @@ export const paymentMethodLabel = (method: PaymentMethod | string): string => {
 
 export const dteTypeLabel = (dteType: number | null | undefined): string => {
   switch (dteType) {
+    case 0:
+      return 'Comprobante JUNAEB (BAES)';
     case 39:
       return 'Boleta Electrónica (39)';
     case 33:
@@ -51,6 +55,41 @@ export const dteTypeLabel = (dteType: number | null | undefined): string => {
       return `DTE ${dteType ?? '-'}`;
   }
 };
+
+export function buildJunaebVoucherText(doc: Omit<EmittedDocument, 'xmlContent'>): string {
+  const lines = doc.items
+    .map(
+      (i) =>
+        `  - ${i.name} | Cant: ${i.quantity} | Unit: ${formatClp(i.unitPrice)} | Total: ${formatClp(i.lineTotal)}`
+    )
+    .join('\n');
+  return [
+    '================================================',
+    '     COMPROBANTE DE COMPRA JUNAEB (BAES)',
+    '================================================',
+    `Comercio:         ${doc.razonSocialEmisor}`,
+    `RUT Comercio:     ${doc.rutEmisor}`,
+    `Dirección:        ${doc.dirEmisor}, ${doc.cmnaEmisor}`,
+    `Fecha / Hora:     ${formatDateTime(doc.emittedAt)}`,
+    `N° Venta:         ${doc.saleNumber}`,
+    `Operador BAES:    ${doc.junaebProvider || 'EDENRED'}`,
+    `Cód. Autoriz.:    ${doc.junaebVoucherCode || doc.siiTrackId}`,
+    doc.junaebBeneficiaryRut ? `RUT Beneficiario: ${doc.junaebBeneficiaryRut}` : null,
+    doc.junaebCardLast4 ? `Tarjeta BAES:     **** ${doc.junaebCardLast4}` : null,
+    '------------------------------------------------',
+    'DETALLE ALIMENTOS AUTORIZADOS:',
+    lines,
+    '------------------------------------------------',
+    `Neto:             ${formatClp(doc.subtotalNet)}`,
+    `IVA (19%):        ${formatClp(doc.taxTotal)}`,
+    `TOTAL PAGADO:     ${formatClp(doc.totalAmount)}`,
+    '================================================',
+    'Uso exclusivo alimentación Beca BAES JUNAEB.',
+    'Prohibida la venta de alcohol, tabaco o dinero.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 export function buildMockXml(doc: Omit<EmittedDocument, 'xmlContent'>): string {
   const details = doc.items

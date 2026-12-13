@@ -169,4 +169,39 @@ class SaleServiceTest {
         assertThat(summary.totalSalesCount()).isEqualTo(1);
         assertThat(summary.totalGrossAmount()).isEqualByComparingTo("1000.00");
     }
+
+    @Test
+    void createSale_withJunaebGeneratesVoucherAndSkipsSiiWhenDteTypeZero() {
+        CashShift shift = CashShift.builder().id(1L).status(ShiftStatus.OPEN).build();
+        JwtUserPrincipal cashier = new JwtUserPrincipal(2L, "cajero1@minimarket.cl", "CASHIER", "jwt-tok");
+
+        when(cashShiftRepository.findById(1L)).thenReturn(Optional.of(shift));
+        when(saleRepository.save(any(Sale.class))).thenAnswer(inv -> {
+            Sale s = inv.getArgument(0);
+            if (s.getId() == null) s.setId(205L);
+            return s;
+        });
+
+        CreateSaleRequest request = new CreateSaleRequest(
+                1L, PaymentMethod.JUNAEB, 0, null, null,
+                List.of(new CreateSaleRequest.ItemRequest(
+                        2L, "101", "Pan Marraqueta", "WEIGHT",
+                        new BigDecimal("1.500"), BigDecimal.ONE, new BigDecimal("2190.00"), BigDecimal.ZERO
+                )),
+                null, "pluxee", "20123456-7", "4321"
+        );
+
+        SaleResponse response = saleService.createSale(request, cashier);
+
+        assertThat(response.id()).isEqualTo(205L);
+        assertThat(response.paymentMethod()).isEqualTo(PaymentMethod.JUNAEB);
+        assertThat(response.siiDteType()).isEqualTo(0);
+        assertThat(response.siiStatus()).isEqualTo("NOT_APPLICABLE");
+        assertThat(response.junaebVoucherCode()).startsWith("JUN-");
+        assertThat(response.junaebProvider()).isEqualTo("PLUXEE");
+        assertThat(response.junaebBeneficiaryRut()).isEqualTo("20123456-7");
+        assertThat(response.junaebCardLast4()).isEqualTo("4321");
+        verify(inventoryClient).deductStock(any(), eq("jwt-tok"));
+        org.mockito.Mockito.verifyNoInteractions(dteSiiClient);
+    }
 }

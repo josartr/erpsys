@@ -8,6 +8,7 @@ import cl.minimarket.pos.sales.dto.DailySalesSummaryResponse;
 import cl.minimarket.pos.sales.dto.SaleResponse;
 import cl.minimarket.pos.sales.exception.ResourceNotFoundException;
 import cl.minimarket.pos.sales.model.CashShift;
+import cl.minimarket.pos.sales.model.PaymentMethod;
 import cl.minimarket.pos.sales.model.Sale;
 import cl.minimarket.pos.sales.model.SaleItem;
 import cl.minimarket.pos.sales.model.SaleStatus;
@@ -66,14 +67,42 @@ public class SaleService {
         BigDecimal totalNet = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
 
+        boolean isJunaeb = request.paymentMethod() == PaymentMethod.JUNAEB;
+        int resolvedDteType = request.dteType() != null
+                ? request.dteType()
+                : (isJunaeb ? 0 : 39);
+
+        String junaebVoucherCode = null;
+        String junaebProvider = null;
+        String junaebBeneficiaryRut = null;
+        String junaebCardLast4 = null;
+        if (isJunaeb) {
+            junaebVoucherCode = (request.junaebVoucherCode() != null && !request.junaebVoucherCode().isBlank())
+                    ? request.junaebVoucherCode().trim().toUpperCase()
+                    : generateJunaebVoucherCode();
+            junaebProvider = (request.junaebProvider() != null && !request.junaebProvider().isBlank())
+                    ? request.junaebProvider().trim().toUpperCase()
+                    : "EDENRED";
+            junaebBeneficiaryRut = (request.junaebBeneficiaryRut() != null && !request.junaebBeneficiaryRut().isBlank())
+                    ? request.junaebBeneficiaryRut().trim().toUpperCase()
+                    : null;
+            junaebCardLast4 = (request.junaebCardLast4() != null && !request.junaebCardLast4().isBlank())
+                    ? request.junaebCardLast4().trim()
+                    : null;
+        }
+
         Sale sale = Sale.builder()
                 .cashShiftId(shift.getId())
                 .userId(principal.userId())
                 .saleNumber(generateSaleNumber())
                 .paymentMethod(request.paymentMethod())
-                .siiDteType(request.dteType() != null ? request.dteType() : 39)
-                .siiStatus("PENDING")
+                .siiDteType(resolvedDteType)
+                .siiStatus(resolvedDteType > 0 ? "PENDING" : "NOT_APPLICABLE")
                 .status(SaleStatus.COMPLETED)
+                .junaebVoucherCode(junaebVoucherCode)
+                .junaebProvider(junaebProvider)
+                .junaebBeneficiaryRut(junaebBeneficiaryRut)
+                .junaebCardLast4(junaebCardLast4)
                 .build();
 
         for (CreateSaleRequest.ItemRequest itemReq : request.items()) {
@@ -273,6 +302,12 @@ public class SaleService {
         return "VTA-" + datePart + "-" + randomPart;
     }
 
+    private String generateJunaebVoucherCode() {
+        String datePart = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String randomPart = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        return "JUN-" + datePart + "-" + randomPart;
+    }
+
     private SaleResponse toResponse(Sale sale) {
         List<SaleResponse.ItemResponse> items = sale.getItems().stream()
                 .map(i -> new SaleResponse.ItemResponse(
@@ -302,6 +337,10 @@ public class SaleService {
                 sale.getCreditNoteFolio(),
                 sale.getCreditNoteTrackId(),
                 sale.getCreditNoteStatus(),
+                sale.getJunaebVoucherCode(),
+                sale.getJunaebProvider(),
+                sale.getJunaebBeneficiaryRut(),
+                sale.getJunaebCardLast4(),
                 sale.getCreatedAt(),
                 items
         );

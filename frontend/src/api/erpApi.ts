@@ -206,6 +206,10 @@ export const erpApi = {
       dteType: DteType;
       rutReceptor?: string;
       razonSocialReceptor?: string;
+      junaebVoucherCode?: string;
+      junaebProvider?: string;
+      junaebBeneficiaryRut?: string;
+      junaebCardLast4?: string;
       items: Array<{
         productId: number;
         barcodeScanned: string;

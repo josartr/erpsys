@@ -96,6 +96,18 @@ public class Sale {
     @Column(name = "credit_note_status", length = 30)
     private String creditNoteStatus;
 
+    @Column(name = "junaeb_voucher_code", length = 80)
+    private String junaebVoucherCode;
+
+    @Column(name = "junaeb_provider", length = 40)
+    private String junaebProvider;
+
+    @Column(name = "junaeb_beneficiary_rut", length = 20)
+    private String junaebBeneficiaryRut;
+
+    @Column(name = "junaeb_card_last4", length = 4)
+    private String junaebCardLast4;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

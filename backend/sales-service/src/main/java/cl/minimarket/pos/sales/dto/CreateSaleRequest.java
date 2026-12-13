@@ -6,6 +6,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,8 +24,32 @@ public record CreateSaleRequest(
 
         @NotEmpty(message = "La venta debe incluir al menos un ítem")
         @Valid
-        List<ItemRequest> items
+        List<ItemRequest> items,
+
+        @Size(max = 80, message = "El código de comprobante JUNAEB no puede exceder 80 caracteres")
+        String junaebVoucherCode,
+
+        @Size(max = 40, message = "El operador JUNAEB no puede exceder 40 caracteres")
+        String junaebProvider,
+
+        @Size(max = 20, message = "El RUT del beneficiario no puede exceder 20 caracteres")
+        String junaebBeneficiaryRut,
+
+        @Size(max = 4, message = "Los últimos 4 dígitos de tarjeta no pueden exceder 4 caracteres")
+        String junaebCardLast4
 ) {
+    public CreateSaleRequest(
+            Long cashShiftId,
+            PaymentMethod paymentMethod,
+            Integer dteType,
+            String rutReceptor,
+            String razonSocialReceptor,
+            List<ItemRequest> items
+    ) {
+        this(cashShiftId, paymentMethod, dteType, rutReceptor, razonSocialReceptor, items,
+                null, null, null, null);
+    }
+
     public record ItemRequest(
             @NotNull(message = "El productId es obligatorio")
             Long productId,

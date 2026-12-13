@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { erpApi } from '../api/erpApi';
 import type { AuthSession, EmittedDocument, SaleRecord } from '../types/erp';
-import { buildMockXml, dteTypeLabel, formatClp, formatDateTime, paymentMethodLabel } from '../utils/format';
+import {
+  buildJunaebVoucherText,
+  buildMockXml,
+  dteTypeLabel,
+  formatClp,
+  formatDateTime,
+  paymentMethodLabel,
+} from '../utils/format';
 
 interface Props {
   session: AuthSession;
@@ -35,6 +42,7 @@ export function SalesHistoryPanel({
       s.saleNumber.toLowerCase().includes(q) ||
       String(s.siiFolio || '').includes(q) ||
       String(s.creditNoteFolio || '').includes(q) ||
+      (s.junaebVoucherCode || '').toLowerCase().includes(q) ||
       s.items.some((i) => i.productName.toLowerCase().includes(q))
     );
   });
@@ -51,14 +59,45 @@ export function SalesHistoryPanel({
         lineTotal: i.lineTotal,
       }));
 
+      // Comprobante JUNAEB directo (sin folio SII) — se construye directo desde SaleRecord en Live y Demo
+      if (mode === 'original' && sale.siiDteType === 0) {
+        const baseVoucher = {
+          saleId: sale.id,
+          saleNumber: sale.saleNumber,
+          dteType: 0 as const,
+          folio: sale.id,
+          siiTrackId: sale.junaebVoucherCode || sale.saleNumber,
+          siiStatus: 'AUTHORIZED',
+          paymentMethod: sale.paymentMethod,
+          emittedAt: sale.createdAt,
+          rutEmisor: '76.123.456-7',
+          razonSocialEmisor: 'MINIMARKET ERP CHILE SPA',
+          giroEmisor: 'VENTA AL POR MENOR DE ALIMENTOS Y BEBIDAS',
+          dirEmisor: 'AV. PROVIDENCIA 1234',
+          cmnaEmisor: 'PROVIDENCIA',
+          rutReceptor: sale.junaebBeneficiaryRut || '66.666.666-6',
+          razonSocialReceptor: 'BENEFICIARIO BECA BAES JUNAEB',
+          subtotalNet: sale.subtotalNet,
+          taxTotal: sale.taxTotal,
+          totalAmount: sale.totalAmount,
+          items,
+          junaebVoucherCode: sale.junaebVoucherCode,
+          junaebProvider: sale.junaebProvider || 'EDENRED',
+          junaebBeneficiaryRut: sale.junaebBeneficiaryRut,
+          junaebCardLast4: sale.junaebCardLast4,
+        };
+        onPreviewDocument({ ...baseVoucher, xmlContent: buildJunaebVoucherText(baseVoucher) });
+        return;
+      }
+
       if (session.demoMode) {
         const isNc = mode === 'credit-note';
         const baseDoc = {
           saleId: sale.id,
           saleNumber: sale.saleNumber,
           dteType: (isNc ? 61 : sale.siiDteType) as 39 | 33 | 61,
-          folio: isNc ? (sale.creditNoteFolio ?? 1) : sale.siiFolio,
-          siiTrackId: isNc ? (sale.creditNoteTrackId ?? 'SII-MOCK-61-DEMO') : sale.siiTrackId,
+          folio: isNc ? (sale.creditNoteFolio ?? 1) : (sale.siiFolio ?? 1),
+          siiTrackId: isNc ? (sale.creditNoteTrackId ?? 'SII-MOCK-61-DEMO') : (sale.siiTrackId ?? 'SII-MOCK'),
           siiStatus: isNc ? (sale.creditNoteStatus ?? 'ACCEPTED') : sale.siiStatus,
           paymentMethod: sale.paymentMethod,
           emittedAt: isNc ? (sale.cancelledAt ?? new Date().toISOString()) : sale.createdAt,
@@ -78,6 +117,10 @@ export function SalesHistoryPanel({
           refDate: isNc ? sale.createdAt.slice(0, 10) : null,
           refCodRef: isNc ? 1 : null,
           refReason: isNc ? (sale.cancellationReason ?? 'Anulación de venta POS') : null,
+          junaebVoucherCode: sale.junaebVoucherCode,
+          junaebProvider: sale.junaebProvider,
+          junaebBeneficiaryRut: sale.junaebBeneficiaryRut,
+          junaebCardLast4: sale.junaebCardLast4,
         };
         onPreviewDocument({ ...baseDoc, xmlContent: buildMockXml(baseDoc) });
         return;
@@ -124,9 +167,13 @@ export function SalesHistoryPanel({
         refDate: targetDte.refDate,
         refCodRef: targetDte.refCodRef,
         refReason: targetDte.refReason,
+        junaebVoucherCode: sale.junaebVoucherCode,
+        junaebProvider: sale.junaebProvider,
+        junaebBeneficiaryRut: sale.junaebBeneficiaryRut,
+        junaebCardLast4: sale.junaebCardLast4,
       });
     } catch (err) {
-      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Error cargando documento SII' });
+      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Error cargando documento' });
     } finally {
       setBusyId(null);
     }
@@ -139,9 +186,10 @@ export function SalesHistoryPanel({
     setFeedback(null);
     try {
       const reason = cancelReason.trim() || `Anulación de venta ${cancelTarget.saleNumber}`;
+      const hasSiiDte = cancelTarget.siiDteType > 0 && cancelTarget.siiFolio != null;
       let updated: SaleRecord;
       if (session.demoMode) {
-        const nextNcFolio = sales.filter((s) => s.creditNoteFolio != null).length + 1;
+        const nextNcFolio = hasSiiDte ? sales.filter((s) => s.creditNoteFolio != null).length + 1 : null;
         updated = {
           ...cancelTarget,
           status: 'CANCELLED',
@@ -149,8 +197,8 @@ export function SalesHistoryPanel({
           cancelledBy: session.userId,
           cancellationReason: reason,
           creditNoteFolio: nextNcFolio,
-          creditNoteTrackId: `SII-MOCK-61-${nextNcFolio}-DEMO`,
-          creditNoteStatus: 'ACCEPTED',
+          creditNoteTrackId: nextNcFolio ? `SII-MOCK-61-${nextNcFolio}-DEMO` : null,
+          creditNoteStatus: nextNcFolio ? 'ACCEPTED' : null,
         };
       } else {
         updated = await erpApi.cancelSale(cancelTarget.id, reason, session.token);
@@ -159,7 +207,9 @@ export function SalesHistoryPanel({
       setCancelTarget(null);
       setFeedback({
         type: 'success',
-        text: `Venta ${updated.saleNumber} anulada. Se emitió Nota de Crédito 61 Folio #${updated.creditNoteFolio ?? '-'} y se repuso el stock.`,
+        text: updated.creditNoteFolio
+          ? `Venta ${updated.saleNumber} anulada. Se emitió Nota de Crédito 61 Folio #${updated.creditNoteFolio} y se repuso el stock.`
+          : `Venta ${updated.saleNumber} (Comprobante JUNAEB) anulada y stock repuesto correctamente.`,
       });
     } catch (err) {
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Error anulando la venta' });
@@ -172,9 +222,9 @@ export function SalesHistoryPanel({
     <div>
       <div className="page-header">
         <div>
-          <h2>Historial de Ventas y Anulaciones (NC 61)</h2>
+          <h2>Historial de Ventas y Anulaciones (NC 61 / JUNAEB)</h2>
           <p className="page-subtitle">
-            Reimpresión de Boletas (39), Facturas (33) y emisión de Notas de Crédito Electrónicas (61) con reposición automática de stock.
+            Reimpresión de Boletas (39), Facturas (33), Comprobantes JUNAEB (BAES) y anulaciones con reposición de stock.
           </p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={onRefresh} disabled={loading}>
@@ -193,7 +243,7 @@ export function SalesHistoryPanel({
           <div style={{ flex: 1, maxWidth: 360 }}>
             <input
               type="search"
-              placeholder="Buscar por N° venta, folio DTE o producto..."
+              placeholder="Buscar por N° venta, folio DTE, código JUNAEB o producto..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -221,7 +271,7 @@ export function SalesHistoryPanel({
               <thead>
                 <tr>
                   <th>N° Venta / Fecha</th>
-                  <th>Documento SII</th>
+                  <th>Documento / Comprobante</th>
                   <th>Pago</th>
                   <th>Ítems</th>
                   <th style={{ textAlign: 'right' }}>Total CLP</th>
@@ -232,6 +282,7 @@ export function SalesHistoryPanel({
               <tbody>
                 {filtered.map((sale) => {
                   const isCancelled = sale.status === 'CANCELLED';
+                  const isJunaebOnly = sale.siiDteType === 0;
                   return (
                     <tr key={sale.id}>
                       <td>
@@ -241,10 +292,18 @@ export function SalesHistoryPanel({
                       <td>
                         <div style={{ fontWeight: 600 }}>{dteTypeLabel(sale.siiDteType)}</div>
                         <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-500)' }}>
-                          Folio #{sale.siiFolio ?? '—'} · {sale.siiStatus}
+                          {isJunaebOnly
+                            ? `${sale.junaebVoucherCode || 'JUNAEB'} · ${sale.junaebProvider || 'EDENRED'}`
+                            : `Folio #${sale.siiFolio ?? '—'} · ${sale.siiStatus}`}
                         </div>
                       </td>
-                      <td>{paymentMethodLabel(sale.paymentMethod)}</td>
+                      <td>
+                        {sale.paymentMethod === 'JUNAEB' ? (
+                          <span className="badge badge-hero">{paymentMethodLabel(sale.paymentMethod)}</span>
+                        ) : (
+                          paymentMethodLabel(sale.paymentMethod)
+                        )}
+                      </td>
                       <td style={{ fontSize: 12, color: 'var(--ink-700)' }}>
                         {sale.items.length} ítem(s)
                         {sale.items[0] && (
@@ -278,7 +337,7 @@ export function SalesHistoryPanel({
                             disabled={busyId === sale.id}
                             onClick={() => handleOpenDocument(sale, 'original')}
                           >
-                            Reimprimir DTE
+                            {isJunaebOnly ? 'Ver Comprobante' : 'Reimprimir DTE'}
                           </button>
                           {isCancelled && sale.creditNoteFolio && (
                             <button
@@ -300,7 +359,7 @@ export function SalesHistoryPanel({
                                 setCancelReason('Error de digitación en caja');
                               }}
                             >
-                              Anular (NC 61)
+                              {isJunaebOnly ? 'Anular' : 'Anular (NC 61)'}
                             </button>
                           )}
                         </div>
@@ -314,20 +373,31 @@ export function SalesHistoryPanel({
         )}
       </section>
 
-      {/* Modal Confirmación Anulación con NC 61 */}
+      {/* Modal Confirmación Anulación */}
       {cancelTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>Anular Venta con Nota de Crédito (DTE 61)</h3>
+              <h3>
+                {cancelTarget.siiDteType === 0
+                  ? 'Anular Comprobante JUNAEB (BAES)'
+                  : 'Anular Venta con Nota de Crédito (DTE 61)'}
+              </h3>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCancelTarget(null)}>Cerrar</button>
             </div>
             <div className="alert alert-info">
-              Se anulará la venta <strong className="mono">{cancelTarget.saleNumber}</strong> ({dteTypeLabel(cancelTarget.siiDteType)} Folio #{cancelTarget.siiFolio}) por <strong className="mono">{formatClp(cancelTarget.totalAmount)}</strong>. Esto emitirá una <strong>Nota de Crédito Electrónica (DTE 61)</strong> y repondrá el stock de sus {cancelTarget.items.length} ítem(s).
+              Se anulará la venta <strong className="mono">{cancelTarget.saleNumber}</strong> ({dteTypeLabel(cancelTarget.siiDteType)}
+              {cancelTarget.siiDteType === 0
+                ? ` · ${cancelTarget.junaebVoucherCode || 'BAES'}`
+                : ` Folio #${cancelTarget.siiFolio}`}
+              ) por <strong className="mono">{formatClp(cancelTarget.totalAmount)}</strong>.{' '}
+              {cancelTarget.siiDteType === 0
+                ? `Se repondrá automáticamente el stock de sus ${cancelTarget.items.length} ítem(s).`
+                : `Esto emitirá una Nota de Crédito Electrónica (DTE 61) y repondrá el stock de sus ${cancelTarget.items.length} ítem(s).`}
             </div>
             <form onSubmit={handleConfirmCancel}>
               <div className="field">
-                <label htmlFor="cancel-reason">Motivo de Anulación (RazonRef SII) *</label>
+                <label htmlFor="cancel-reason">Motivo de Anulación *</label>
                 <input
                   id="cancel-reason"
                   type="text"
@@ -341,7 +411,11 @@ export function SalesHistoryPanel({
               <div className="modal-actions">
                 <button type="button" className="btn btn-secondary" onClick={() => setCancelTarget(null)}>Cancelar</button>
                 <button type="submit" className="btn btn-danger" disabled={busyId === cancelTarget.id}>
-                  {busyId === cancelTarget.id ? 'Emitiendo NC 61...' : 'Confirmar Anulación y Emitir NC 61'}
+                  {busyId === cancelTarget.id
+                    ? 'Procesando anulación...'
+                    : cancelTarget.siiDteType === 0
+                      ? 'Confirmar Anulación y Reponer Stock'
+                      : 'Confirmar Anulación y Emitir NC 61'}
                 </button>
               </div>
             </form>

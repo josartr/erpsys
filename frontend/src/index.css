@@ -861,6 +861,37 @@ input:focus, select:focus, textarea:focus {
   color: #7f1d1d;
 }
 
+.junaeb-box {
+  border: 2.5px solid var(--hero);
+  color: var(--hero-deep);
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 220px;
+  background: var(--hero-soft);
+}
+
+.junaeb-box .rut { font-weight: 700; font-size: 12.5px; color: var(--hero); }
+.junaeb-box .doc-type { font-weight: 800; font-size: 13px; margin: 4px 0; letter-spacing: 0.02em; }
+.junaeb-box .folio { font-weight: 700; font-size: 13.5px; }
+
+.junaeb-office {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--hero);
+  margin-top: 4px;
+}
+
+.junaeb-strip {
+  border: 1.5px solid var(--hero-border);
+  background: var(--hero-soft);
+  border-radius: 6px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: var(--hero-deep);
+}
+
 .sii-items {
   width: 100%;
   border-collapse: collapse;

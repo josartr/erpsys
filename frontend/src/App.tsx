@@ -25,11 +25,12 @@ import type {
   EmittedDocument,
   ErpOverview,
   ExpiringBatch,
+  JunaebProvider,
   PaymentMethod,
   Product,
   SaleRecord,
 } from './types/erp';
-import { buildMockXml, formatClp } from './utils/format';
+import { buildJunaebVoucherText, buildMockXml, formatClp } from './utils/format';
 
 type AppTab = 'dashboard' | 'pos' | 'sales' | 'products' | 'suppliers' | 'dte' | 'caf';
 
@@ -58,13 +59,17 @@ export default function App() {
     { product: DEMO_PRODUCTS[2], quantity: 1.5 },
   ]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
-  const [dteType, setDteType] = useState<39 | 33>(39);
+  const [dteType, setDteType] = useState<39 | 33 | 0>(39);
   const [rutReceptor, setRutReceptor] = useState('77112233-4');
   const [razonSocialReceptor, setRazonSocialReceptor] = useState('COMERCIAL CLIENTE SPA');
   const [giroReceptor, setGiroReceptor] = useState('COMERCIO AL POR MAYOR');
+  const [junaebProvider, setJunaebProvider] = useState<JunaebProvider>('EDENRED');
+  const [junaebVoucherCode, setJunaebVoucherCode] = useState('');
+  const [junaebBeneficiaryRut, setJunaebBeneficiaryRut] = useState('');
+  const [junaebCardLast4, setJunaebCardLast4] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [demoFolioCounter, setDemoFolioCounter] = useState({ 39: 3, 33: 2 });
+  const [demoFolioCounter, setDemoFolioCounter] = useState({ 39: 3, 33: 2, 0: 1 });
   const [lastDocument, setLastDocument] = useState<EmittedDocument | null>(null);
 
   // Computed live overview when running in Demo Mode
@@ -284,12 +289,19 @@ export default function App() {
       }));
 
       if (session.demoMode) {
+        const isJunaebDoc = dteType === 0;
+        const isJunaebPayment = paymentMethod === 'JUNAEB' || isJunaebDoc;
+        const effectivePayment: PaymentMethod = isJunaebDoc ? 'JUNAEB' : paymentMethod;
         const nextFolio = demoFolioCounter[dteType];
         setDemoFolioCounter((prev) => ({ ...prev, [dteType]: prev[dteType] + 1 }));
         const saleId = Date.now();
         const nowIso = new Date().toISOString();
-        const saleNumber = `VTA-${nowIso.slice(0, 10).replace(/-/g, '')}-${String(nextFolio).padStart(4, '0')}`;
-        const trackId = `SII-MOCK-${dteType}-${nextFolio}-DEMO`;
+        const dateStamp = nowIso.slice(0, 10).replace(/-/g, '');
+        const saleNumber = `VTA-${dateStamp}-${String(nextFolio).padStart(4, '0')}`;
+        const voucherCode = isJunaebPayment
+          ? (junaebVoucherCode.trim().toUpperCase() || `JUN-${dateStamp}-${String(Math.floor(100000 + Math.random() * 900000))}`)
+          : null;
+        const trackId = isJunaebDoc ? (voucherCode || saleNumber) : `SII-MOCK-${dteType}-${nextFolio}-DEMO`;
 
         const baseDoc = {
           saleId,
@@ -297,21 +309,33 @@ export default function App() {
           dteType: dteType as DteType,
           folio: nextFolio,
           siiTrackId: trackId,
-          siiStatus: 'ACCEPTED',
-          paymentMethod,
+          siiStatus: isJunaebDoc ? 'AUTHORIZED' : 'ACCEPTED',
+          paymentMethod: effectivePayment,
           emittedAt: nowIso,
           rutEmisor: '76.123.456-7',
           razonSocialEmisor: 'MINIMARKET ERP CHILE SPA',
           giroEmisor: 'VENTA AL POR MENOR DE ALIMENTOS Y BEBIDAS',
           dirEmisor: 'AV. PROVIDENCIA 1234',
           cmnaEmisor: 'PROVIDENCIA',
-          rutReceptor: dteType === 33 ? rutReceptor.trim() : '66.666.666-6',
-          razonSocialReceptor: dteType === 33 ? razonSocialReceptor.trim() : 'CONSUMIDOR FINAL',
+          rutReceptor: isJunaebDoc
+            ? (junaebBeneficiaryRut.trim() || '66.666.666-6')
+            : dteType === 33
+              ? rutReceptor.trim()
+              : '66.666.666-6',
+          razonSocialReceptor: isJunaebDoc
+            ? 'BENEFICIARIO BECA BAES JUNAEB'
+            : dteType === 33
+              ? razonSocialReceptor.trim()
+              : 'CONSUMIDOR FINAL',
           giroReceptor: dteType === 33 ? giroReceptor.trim() : undefined,
           subtotalNet: totalNet,
           taxTotal: totalTax,
           totalAmount: totalGross,
           items: saleItems,
+          junaebVoucherCode: voucherCode,
+          junaebProvider: isJunaebPayment ? junaebProvider : null,
+          junaebBeneficiaryRut: isJunaebPayment ? (junaebBeneficiaryRut.trim() || null) : null,
+          junaebCardLast4: isJunaebPayment ? (junaebCardLast4.trim() || null) : null,
         };
 
         const newSaleRecord: SaleRecord = {
@@ -322,12 +346,16 @@ export default function App() {
           subtotalNet: Math.round(totalNet),
           taxTotal: Math.round(totalTax),
           totalAmount: Math.round(totalGross),
-          paymentMethod,
+          paymentMethod: effectivePayment,
           siiDteType: dteType,
-          siiFolio: nextFolio,
-          siiTrackId: trackId,
-          siiStatus: 'ACCEPTED',
+          siiFolio: isJunaebDoc ? null : nextFolio,
+          siiTrackId: isJunaebDoc ? null : trackId,
+          siiStatus: isJunaebDoc ? 'NOT_APPLICABLE' : 'ACCEPTED',
           status: 'COMPLETED',
+          junaebVoucherCode: voucherCode,
+          junaebProvider: isJunaebPayment ? junaebProvider : null,
+          junaebBeneficiaryRut: isJunaebPayment ? (junaebBeneficiaryRut.trim() || null) : null,
+          junaebCardLast4: isJunaebPayment ? (junaebCardLast4.trim() || null) : null,
           createdAt: nowIso,
           items: cart.map((c, idx) => ({
             id: idx + 1,
@@ -344,7 +372,7 @@ export default function App() {
           })),
         };
 
-        // Deduct demo stock & update CAF
+        // Deduct demo stock & update CAF (only for SII DTEs > 0)
         setProducts((prev) =>
           prev.map((p) => {
             const deducted = cart
@@ -353,25 +381,39 @@ export default function App() {
             return deducted > 0 ? { ...p, stockQuantity: Math.max(0, Number((p.stockQuantity - deducted).toFixed(3))) } : p;
           })
         );
-        setCafRanges((prev) =>
-          prev.map((c) =>
-            c.dteType === dteType
-              ? { ...c, currentFolio: nextFolio, remainingFolios: Math.max(0, c.remainingFolios - 1) }
-              : c
-          )
-        );
+        if (!isJunaebDoc) {
+          setCafRanges((prev) =>
+            prev.map((c) =>
+              c.dteType === dteType
+                ? { ...c, currentFolio: nextFolio, remainingFolios: Math.max(0, c.remainingFolios - 1) }
+                : c
+            )
+          );
+        }
         setSales((prev) => [newSaleRecord, ...prev]);
-        setLastDocument({ ...baseDoc, xmlContent: buildMockXml(baseDoc) });
+        setLastDocument({
+          ...baseDoc,
+          xmlContent: isJunaebDoc ? buildJunaebVoucherText(baseDoc) : buildMockXml(baseDoc),
+        });
+        setJunaebVoucherCode('');
         setCart([]);
         setActiveTab('dte');
       } else {
+        const isJunaebDoc = dteType === 0;
+        const effectivePayment: PaymentMethod = isJunaebDoc ? 'JUNAEB' : paymentMethod;
+        const isJunaebPayment = effectivePayment === 'JUNAEB';
+
         const created = await erpApi.createSale(
           {
             cashShiftId: currentShift.id,
-            paymentMethod,
+            paymentMethod: effectivePayment,
             dteType,
             rutReceptor: dteType === 33 ? rutReceptor.trim() : undefined,
             razonSocialReceptor: dteType === 33 ? razonSocialReceptor.trim() : undefined,
+            junaebVoucherCode: isJunaebPayment && junaebVoucherCode.trim() ? junaebVoucherCode.trim() : undefined,
+            junaebProvider: isJunaebPayment ? junaebProvider : undefined,
+            junaebBeneficiaryRut: isJunaebPayment && junaebBeneficiaryRut.trim() ? junaebBeneficiaryRut.trim() : undefined,
+            junaebCardLast4: isJunaebPayment && junaebCardLast4.trim() ? junaebCardLast4.trim() : undefined,
             items: cart.map((c) => ({
               productId: c.product.productId,
               barcodeScanned: c.product.scannedCode,
@@ -385,30 +427,49 @@ export default function App() {
           },
           session.token
         );
-        const xmlContent = await erpApi.getDteXmlBySale(created.id, session.token);
-        setLastDocument({
+
+        const baseLiveDoc = {
           saleId: created.id,
           saleNumber: created.saleNumber,
           dteType: created.siiDteType,
-          folio: created.siiFolio,
-          siiTrackId: created.siiTrackId,
-          siiStatus: created.siiStatus,
-          paymentMethod,
+          folio: created.siiFolio ?? created.id,
+          siiTrackId: created.siiTrackId || created.junaebVoucherCode || created.saleNumber,
+          siiStatus: created.siiDteType === 0 ? 'AUTHORIZED' : created.siiStatus,
+          paymentMethod: effectivePayment,
           emittedAt: created.createdAt || new Date().toISOString(),
           rutEmisor: '76.123.456-7',
           razonSocialEmisor: 'MINIMARKET ERP CHILE SPA',
           giroEmisor: 'VENTA AL POR MENOR DE ALIMENTOS Y BEBIDAS',
           dirEmisor: 'AV. PROVIDENCIA 1234',
           cmnaEmisor: 'PROVIDENCIA',
-          rutReceptor: dteType === 33 ? rutReceptor.trim() : '66.666.666-6',
-          razonSocialReceptor: dteType === 33 ? razonSocialReceptor.trim() : 'CONSUMIDOR FINAL',
+          rutReceptor: created.siiDteType === 0
+            ? (created.junaebBeneficiaryRut || '66.666.666-6')
+            : dteType === 33
+              ? rutReceptor.trim()
+              : '66.666.666-6',
+          razonSocialReceptor: created.siiDteType === 0
+            ? 'BENEFICIARIO BECA BAES JUNAEB'
+            : dteType === 33
+              ? razonSocialReceptor.trim()
+              : 'CONSUMIDOR FINAL',
           giroReceptor: dteType === 33 ? giroReceptor.trim() : undefined,
           subtotalNet: created.subtotalNet,
           taxTotal: created.taxTotal,
           totalAmount: created.totalAmount,
           items: saleItems,
-          xmlContent,
-        });
+          junaebVoucherCode: created.junaebVoucherCode,
+          junaebProvider: created.junaebProvider,
+          junaebBeneficiaryRut: created.junaebBeneficiaryRut,
+          junaebCardLast4: created.junaebCardLast4,
+        };
+
+        const xmlContent =
+          created.siiDteType > 0
+            ? await erpApi.getDteXmlBySale(created.id, session.token)
+            : buildJunaebVoucherText(baseLiveDoc);
+
+        setLastDocument({ ...baseLiveDoc, xmlContent });
+        setJunaebVoucherCode('');
         setCart([]);
         await loadBackendData(session);
         setActiveTab('dte');
@@ -666,22 +727,98 @@ export default function App() {
 
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="dte-type">Documento SII</label>
-                    <select id="dte-type" value={dteType} onChange={(e) => setDteType(Number(e.target.value) as 39 | 33)}>
+                    <label htmlFor="dte-type">Documento / Comprobante</label>
+                    <select
+                      id="dte-type"
+                      value={dteType}
+                      onChange={(e) => {
+                        const next = Number(e.target.value) as 39 | 33 | 0;
+                        setDteType(next);
+                        if (next === 0) {
+                          setPaymentMethod('JUNAEB');
+                        }
+                      }}
+                    >
                       <option value={39}>Boleta Electrónica (DTE 39)</option>
                       <option value={33}>Factura Electrónica (DTE 33)</option>
+                      <option value={0}>Comprobante JUNAEB (BAES)</option>
                     </select>
                   </div>
                   <div className="field">
                     <label htmlFor="pay-method">Medio de Pago</label>
-                    <select id="pay-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
+                    <select
+                      id="pay-method"
+                      value={paymentMethod}
+                      onChange={(e) => {
+                        const nextPay = e.target.value as PaymentMethod;
+                        setPaymentMethod(nextPay);
+                        if (nextPay !== 'JUNAEB' && dteType === 0) {
+                          setDteType(39);
+                        }
+                      }}
+                    >
                       <option value="CASH">Efectivo</option>
                       <option value="DEBIT">Débito Redcompra</option>
                       <option value="CREDIT">Crédito</option>
                       <option value="TRANSFER">Transferencia</option>
+                      <option value="JUNAEB">Tarjeta JUNAEB (BAES)</option>
                     </select>
                   </div>
                 </div>
+
+                {(paymentMethod === 'JUNAEB' || dteType === 0) && (
+                  <div className="junaeb-strip">
+                    <strong style={{ display: 'block', marginBottom: 8 }}>
+                      Datos Comprobante JUNAEB (Beca BAES)
+                    </strong>
+                    <div className="form-grid" style={{ marginBottom: 0 }}>
+                      <div className="field">
+                        <label htmlFor="junaeb-provider">Operador BAES</label>
+                        <select
+                          id="junaeb-provider"
+                          value={junaebProvider}
+                          onChange={(e) => setJunaebProvider(e.target.value as JunaebProvider)}
+                        >
+                          <option value="EDENRED">EDENRED</option>
+                          <option value="PLUXEE">PLUXEE (ex Sodexo)</option>
+                          <option value="SODEXO">SODEXO</option>
+                          <option value="AMIPASS">AMIPASS</option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="junaeb-code">Cód. Autorización (opcional)</label>
+                        <input
+                          id="junaeb-code"
+                          type="text"
+                          placeholder="Auto si queda vacío"
+                          value={junaebVoucherCode}
+                          onChange={(e) => setJunaebVoucherCode(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="junaeb-rut">RUT Beneficiario (opcional)</label>
+                        <input
+                          id="junaeb-rut"
+                          type="text"
+                          placeholder="Ej: 20.456.789-3"
+                          value={junaebBeneficiaryRut}
+                          onChange={(e) => setJunaebBeneficiaryRut(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="junaeb-last4">Últimos 4 dígitos (opcional)</label>
+                        <input
+                          id="junaeb-last4"
+                          type="text"
+                          maxLength={4}
+                          placeholder="Ej: 4821"
+                          value={junaebCardLast4}
+                          onChange={(e) => setJunaebCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {dteType === 33 && (
                   <div className="form-grid">
@@ -716,8 +853,12 @@ export default function App() {
                   {!currentShift
                     ? 'Abre un turno de caja para cobrar'
                     : processing
-                      ? 'Emitiendo documento ante SII...'
-                      : `Cobrar y Emitir ${dteType === 39 ? 'Boleta 39' : 'Factura 33'}`}
+                      ? dteType === 0
+                        ? 'Emitiendo Comprobante JUNAEB...'
+                        : 'Emitiendo documento ante SII...'
+                      : dteType === 0
+                        ? 'Cobrar y Emitir Comprobante JUNAEB'
+                        : `Cobrar y Emitir ${dteType === 39 ? 'Boleta 39' : 'Factura 33'}`}
                 </button>
               </section>
             </div>
@@ -737,7 +878,7 @@ export default function App() {
             onSaleCancelled={(cancelledSale) => {
               setSales((prev) => prev.map((s) => (s.id === cancelledSale.id ? cancelledSale : s)));
               if (session.demoMode) {
-                // Restore demo stock & decrement CAF 61
+                // Restore demo stock & decrement CAF 61 only when NC 61 was issued
                 setProducts((prev) =>
                   prev.map((p) => {
                     const restored = cancelledSale.items
@@ -748,13 +889,15 @@ export default function App() {
                       : p;
                   })
                 );
-                setCafRanges((prev) =>
-                  prev.map((c) =>
-                    c.dteType === 61
-                      ? { ...c, currentFolio: c.currentFolio + 1, remainingFolios: Math.max(0, c.remainingFolios - 1) }
-                      : c
-                  )
-                );
+                if (cancelledSale.creditNoteFolio) {
+                  setCafRanges((prev) =>
+                    prev.map((c) =>
+                      c.dteType === 61
+                        ? { ...c, currentFolio: c.currentFolio + 1, remainingFolios: Math.max(0, c.remainingFolios - 1) }
+                        : c
+                    )
+                  );
+                }
               } else {
                 loadBackendData(session);
               }
