@@ -116,4 +116,46 @@ class SupplierInvoiceImportServiceTest {
         assertThatThrownBy(() -> importService.importXml(xml, "admin@minimarket.cl"))
                 .isInstanceOf(DuplicateProductException.class);
     }
+
+    @Test
+    void importXmlBatch_importsValidDocumentsAndReportsDuplicatesIndividually() {
+        byte[] xml = "<EnvioDTE/>".getBytes(StandardCharsets.UTF_8);
+        ParsedSupplierInvoice doc1 = new ParsedSupplierInvoice(
+                "76111111-1", "Proveedor Uno", 33, 201L, LocalDate.of(2026, 12, 10),
+                new BigDecimal("1000"), new BigDecimal("190"), new BigDecimal("1190"),
+                List.of(new ParsedSupplierInvoice.ParsedLine(1, "7801111111111", "EAN13", "Producto Uno",
+                        BigDecimal.ONE, new BigDecimal("1000"), null, null, new BigDecimal("1000"), new BigDecimal("1000"), false))
+        );
+        ParsedSupplierInvoice doc2Dup = new ParsedSupplierInvoice(
+                "76222222-2", "Proveedor Dos", 33, 202L, LocalDate.of(2026, 12, 11),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, List.of()
+        );
+
+        when(xmlParser.parseAll(xml)).thenReturn(List.of(doc1, doc2Dup));
+        when(supplierInvoiceRepository.existsBySupplierRutAndDteTypeAndFolio("76111111-1", 33, 201L)).thenReturn(false);
+        when(supplierInvoiceRepository.existsBySupplierRutAndDteTypeAndFolio("76222222-2", 33, 202L)).thenReturn(true);
+        when(productBarcodeRepository.findActiveByBarcodeWithProduct("7801111111111")).thenReturn(Optional.empty());
+        when(productRepository.findBySkuAndIsActiveTrue("7801111111111")).thenReturn(Optional.empty());
+        when(productRepository.findByNameIgnoreCaseAndIsActiveTrue("Producto Uno")).thenReturn(Optional.empty());
+        when(productRepository.existsBySku("7801111111111")).thenReturn(false);
+        when(productBarcodeRepository.existsByBarcode("7801111111111")).thenReturn(false);
+        when(productRepository.save(any(Product.class))).thenAnswer(inv -> {
+            Product p = inv.getArgument(0);
+            p.setId(50L);
+            return p;
+        });
+        when(supplierInvoiceRepository.save(any(SupplierInvoice.class))).thenAnswer(inv -> {
+            SupplierInvoice s = inv.getArgument(0);
+            s.setId(99L);
+            return s;
+        });
+
+        var batch = importService.importXmlBatch(xml, "admin@minimarket.cl");
+
+        assertThat(batch.totalDocuments()).isEqualTo(2);
+        assertThat(batch.importedCount()).isEqualTo(1);
+        assertThat(batch.failedCount()).isEqualTo(1);
+        assertThat(batch.imported().get(0).folio()).isEqualTo(201L);
+        assertThat(batch.errors().get(0).folio()).isEqualTo(202L);
+    }
 }

@@ -51,14 +51,36 @@ public class SupplierInvoiceController {
 
     @PostMapping(value = "/raw", consumes = {MediaType.APPLICATION_XML_VALUE, MediaType.TEXT_XML_VALUE, MediaType.TEXT_PLAIN_VALUE})
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Importar factura XML (body raw)", description = "Procesa el XML DTE SII enviado directamente en el cuerpo HTTP (solo ADMIN).")
+    @Operation(summary = "Importar factura XML (body raw)", description = "Procesa el XML DTE SII (ISO-8859-1 o UTF-8) enviado directamente en el cuerpo HTTP (solo ADMIN).")
     public ResponseEntity<EntityModel<XmlImportResponse>> importRaw(
-            @RequestBody String xmlContent,
+            @RequestBody byte[] xmlBytes,
             @AuthenticationPrincipal JwtUserPrincipal principal
     ) {
         String actor = principal != null ? principal.email() : "system";
-        XmlImportResponse response = importService.importXml(xmlContent.getBytes(StandardCharsets.UTF_8), actor);
+        XmlImportResponse response = importService.importXml(xmlBytes, actor);
         return ResponseEntity.status(HttpStatus.CREATED).body(toModel(response));
+    }
+
+    @PostMapping(value = "/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Importar lote EnvioDTE XML (archivo)", description = "Procesa un archivo EnvioDTE con uno o múltiples DTE de proveedores (solo ADMIN).")
+    public ResponseEntity<cl.minimarket.pos.inventory.dto.XmlBatchImportResponse> importBatchMultipart(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal JwtUserPrincipal principal
+    ) throws IOException {
+        String actor = principal != null ? principal.email() : "system";
+        return ResponseEntity.status(HttpStatus.CREATED).body(importService.importXmlBatch(file.getBytes(), actor));
+    }
+
+    @PostMapping(value = "/batch/raw", consumes = {MediaType.APPLICATION_XML_VALUE, MediaType.TEXT_XML_VALUE, MediaType.TEXT_PLAIN_VALUE})
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Importar lote EnvioDTE XML (body raw)", description = "Procesa un EnvioDTE con uno o múltiples DTE enviado en el cuerpo HTTP (ISO-8859-1 o UTF-8, solo ADMIN).")
+    public ResponseEntity<cl.minimarket.pos.inventory.dto.XmlBatchImportResponse> importBatchRaw(
+            @RequestBody byte[] xmlBytes,
+            @AuthenticationPrincipal JwtUserPrincipal principal
+    ) {
+        String actor = principal != null ? principal.email() : "system";
+        return ResponseEntity.status(HttpStatus.CREATED).body(importService.importXmlBatch(xmlBytes, actor));
     }
 
     @GetMapping

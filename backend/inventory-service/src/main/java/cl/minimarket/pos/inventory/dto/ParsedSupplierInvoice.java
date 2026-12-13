@@ -18,10 +18,25 @@ public record ParsedSupplierInvoice(
     public record ParsedLine(
             int lineNumber,
             String itemCode,
+            String itemCodeType,
             String itemName,
             BigDecimal quantity,
+            BigDecimal listPrice,
+            BigDecimal discountPct,
+            BigDecimal discountAmount,
             BigDecimal unitCost,
-            BigDecimal lineTotal
+            BigDecimal lineTotal,
+            boolean exempt
     ) {
+        public ParsedLine(
+                int lineNumber,
+                String itemCode,
+                String itemName,
+                BigDecimal quantity,
+                BigDecimal unitCost,
+                BigDecimal lineTotal
+        ) {
+            this(lineNumber, itemCode, null, itemName, quantity, unitCost, null, null, unitCost, lineTotal, false);
+        }
     }
 }

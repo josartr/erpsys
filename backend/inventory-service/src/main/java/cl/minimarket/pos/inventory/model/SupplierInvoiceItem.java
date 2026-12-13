@@ -40,6 +40,9 @@ public class SupplierInvoiceItem {
     @Column(name = "item_code", length = 64)
     private String itemCode;
 
+    @Column(name = "item_code_type", length = 30)
+    private String itemCodeType;
+
     @Column(name = "item_name", length = 200, nullable = false)
     private String itemName;
 
@@ -51,6 +54,10 @@ public class SupplierInvoiceItem {
 
     @Column(name = "line_total", precision = 14, scale = 2, nullable = false)
     private BigDecimal lineTotal;
+
+    @Builder.Default
+    @Column(name = "is_exempt", nullable = false)
+    private Boolean isExempt = Boolean.FALSE;
 
     @Column(name = "action", length = 30, nullable = false)
     private String action;

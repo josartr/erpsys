@@ -40,7 +40,46 @@ public class SupplierInvoiceImportService {
     @Transactional
     public XmlImportResponse importXml(byte[] xmlBytes, String importedBy) {
         ParsedSupplierInvoice parsed = xmlParser.parse(xmlBytes);
+        return importParsedInvoice(parsed, importedBy);
+    }
 
+    /**
+     * Importa todos los documentos <Documento> de un <EnvioDTE> (o DTE único).
+     * Los documentos duplicados o con error se reportan individualmente sin abortar los válidos.
+     */
+    @Transactional
+    public cl.minimarket.pos.inventory.dto.XmlBatchImportResponse importXmlBatch(byte[] xmlBytes, String importedBy) {
+        List<ParsedSupplierInvoice> documents = xmlParser.parseAll(xmlBytes);
+        List<XmlImportResponse> imported = new java.util.ArrayList<>();
+        List<cl.minimarket.pos.inventory.dto.XmlBatchImportResponse.BatchError> errors = new java.util.ArrayList<>();
+
+        for (int i = 0; i < documents.size(); i++) {
+            ParsedSupplierInvoice parsed = documents.get(i);
+            try {
+                imported.add(importParsedInvoice(parsed, importedBy));
+            } catch (Exception ex) {
+                log.warn("Documento #{} (DTE {} folio {} RUT {}) omitido en importación batch: {}",
+                        i + 1, parsed.dteType(), parsed.folio(), parsed.supplierRut(), ex.getMessage());
+                errors.add(new cl.minimarket.pos.inventory.dto.XmlBatchImportResponse.BatchError(
+                        i + 1,
+                        parsed.dteType(),
+                        parsed.folio(),
+                        parsed.supplierRut(),
+                        ex.getMessage()
+                ));
+            }
+        }
+
+        return new cl.minimarket.pos.inventory.dto.XmlBatchImportResponse(
+                documents.size(),
+                imported.size(),
+                errors.size(),
+                imported,
+                errors
+        );
+    }
+
+    private XmlImportResponse importParsedInvoice(ParsedSupplierInvoice parsed, String importedBy) {
         if (supplierInvoiceRepository.existsBySupplierRutAndDteTypeAndFolio(
                 parsed.supplierRut(), parsed.dteType(), parsed.folio())) {
             throw new DuplicateProductException(
@@ -96,10 +135,12 @@ public class SupplierInvoiceImportService {
             SupplierInvoiceItem invoiceItem = SupplierInvoiceItem.builder()
                     .productId(product.getId())
                     .itemCode(line.itemCode())
+                    .itemCodeType(line.itemCodeType())
                     .itemName(line.itemName())
                     .quantity(line.quantity())
                     .unitCost(line.unitCost())
                     .lineTotal(line.lineTotal())
+                    .isExempt(line.exempt())
                     .action(action)
                     .build();
             invoice.addItem(invoiceItem);
@@ -178,10 +219,12 @@ public class SupplierInvoiceImportService {
                 .map(i -> new XmlImportResponse.ItemResult(
                         i.getProductId(),
                         i.getItemCode(),
+                        i.getItemCodeType(),
                         i.getItemName(),
                         i.getQuantity(),
                         i.getUnitCost(),
                         i.getLineTotal(),
+                        Boolean.TRUE.equals(i.getIsExempt()),
                         i.getAction()
                 ))
                 .toList();

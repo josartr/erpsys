@@ -23,11 +23,24 @@ public record XmlImportResponse(
     public record ItemResult(
             Long productId,
             String itemCode,
+            String itemCodeType,
             String itemName,
             BigDecimal quantity,
             BigDecimal unitCost,
             BigDecimal lineTotal,
+            boolean exempt,
             String action
     ) {
+        public ItemResult(
+                Long productId,
+                String itemCode,
+                String itemName,
+                BigDecimal quantity,
+                BigDecimal unitCost,
+                BigDecimal lineTotal,
+                String action
+        ) {
+            this(productId, itemCode, null, itemName, quantity, unitCost, lineTotal, false, action);
+        }
     }
 }
