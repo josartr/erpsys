@@ -3,7 +3,7 @@ FROM gradle:8.14-jdk21-alpine AS builder
 WORKDIR /app
 COPY build.gradle.kts settings.gradle.kts ./
 COPY src ./src
-RUN --mount=type=cache,id=minimarket-gradle-cache,target=/home/gradle/.gradle gradle bootJar --no-daemon -x test
+RUN --mount=type=cache,id=minimarket-gradle-cache,target=/home/gradle/.gradle,sharing=locked gradle bootJar --no-daemon -x test
 
 # Stage 2: Runtime
 FROM eclipse-temurin:21-jre-alpine

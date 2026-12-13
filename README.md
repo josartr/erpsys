@@ -154,6 +154,28 @@ Content-Type: application/json
 
 ---
 
+## Cómo Iniciar el Frontend
+
+El frontend está en `frontend/` y corre con **Vite** en `http://localhost:5173`.
+
+**Requisitos:** Node.js 20+ y backend levantado (idealmente `api-gateway` en `http://localhost:8080`).
+
+```bash
+# desde la raíz del proyecto
+npm install --prefix frontend
+npm run dev --prefix frontend
+```
+
+La app consume `/api/*` y Vite lo proxyea automáticamente a `http://localhost:8080`.
+
+Si necesitas apuntar a otro backend, define `VITE_API_URL` antes de iniciar:
+
+```bash
+VITE_API_URL=http://localhost:8085 npm run dev --prefix frontend
+```
+
+---
+
 ## Colección Postman
 
 Importa los archivos de la carpeta `postman/`:
